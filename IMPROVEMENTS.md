@@ -27,6 +27,7 @@ Tyto chyby a bezpečnostní problémy jsou už opravené:
 ## 1. Zbývající drobnosti
 
 - Vlastní mapa bez `.srfa` nebo `.til` si po aktivaci do slotu ponechá soubory původní mise (minimapa pak neodpovídá terénu). Chybějící `.srfa` by šlo dopočítat z `.srf`.
+- **Radar ve hře ukazuje původní mapu slotu.** Ověřeno s mapou Tři brody ve slotu M01: terén i briefing jsou nové, ale radar v rohu ukazuje původní poušť M01 v rozměru 64x64, i když `M01.srfa` je nový a záloha `M01.srfa.orig` byla při testu mimo složku. Hra tedy obrázek radaru nebere z `.srfa`, `.til` ani `extras\radar.ps6` (to je animace 76x76). Zdroj se zatím nepodařilo najít.
 - Pole hlavičky `.edt` na offsetu 0x100 má v misích hodnoty 0, 1 a 2 a editor ho nezná (pravděpodobně prostředí nebo hudba). Kontrola překryvů hlásí u M06 a M22 kolize, které jsou v originále, takže půdorysy některých budov asi nejsou přesné.
 - Editor nabízí jen 3 vyráběné jednotky na továrnu, formát a původní mise jich mají až 5 (resp. 4).
 
