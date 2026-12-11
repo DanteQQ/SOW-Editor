@@ -15,12 +15,16 @@ import webbrowser
 import time
 import threading
 import base64
+import re
+from typing import Any
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import sow_toolkit
 import terrain_generator
 
 PORT = 8088
-HOST = "0.0.0.0"
+# Default: only this computer. Set SOW_EDITOR_HOST=0.0.0.0 to expose the editor on the local network.
+HOST = os.environ.get("SOW_EDITOR_HOST", "127.0.0.1")
+MAX_BODY_BYTES = 32 * 1024 * 1024  # uploaded terrain images are sent as base64
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -43,6 +47,28 @@ def find_file_case_insensitive(directory: str, filename: str):
         if entry.lower() == target_lower:
             return os.path.join(directory, entry)
     return None
+
+_SAFE_NAME_RE = re.compile(r"^[\w\- .]{1,80}$")
+_NAME_PREFIXES = ("custom:", "wm:", "warmonger:")
+
+def is_safe_level_name(name) -> bool:
+    """Level / slot names must be plain file names (no path separators, no '..')."""
+    if not isinstance(name, str):
+        return False
+    for prefix in _NAME_PREFIXES:
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    name = name.strip()
+    return bool(_SAFE_NAME_RE.match(name)) and ".." not in name
+
+def safe_join(root: str, rel: str):
+    """Join rel onto root and return None if the result escapes root."""
+    root_real = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(root_real, rel))
+    if target != root_real and not target.startswith(root_real + os.sep):
+        return None
+    return target
 
 # Dynamic Game Path Resolution (works in Editor/ subfolder, game root, or workspace)
 def resolve_game_paths():
@@ -90,6 +116,22 @@ def resolve_game_paths():
 
 GAMES_CONFIG = resolve_game_paths()
 
+def write_map_tile_flags(map_path: str, tile_flags_hex: str, default_w: int, default_h: int):
+    """Store Zone Painter flags into a .map file.
+    An existing .map is patched in place so untouched tiles keep their original
+    ground/air/turret values; a new .map is created from scratch."""
+    tiles = list(bytes.fromhex(tile_flags_hex))
+    if os.path.exists(map_path):
+        with open(map_path, "rb") as f:
+            original = f.read()
+        patched = sow_toolkit.apply_tile_flags(original, tiles)
+        if patched != original:
+            with open(map_path, "wb") as f:
+                f.write(patched)
+    elif len(tiles) == default_w * default_h:
+        with open(map_path, "wb") as f:
+            f.write(sow_toolkit.serialize_map(default_w, default_h, 1000, 1000, tiles))
+
 def get_game_cfg(game_id: str):
     for g in GAMES_CONFIG:
         if g["id"] == game_id:
@@ -98,7 +140,6 @@ def get_game_cfg(game_id: str):
 
 class LevelEditorHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate')
         super().end_headers()
 
@@ -111,11 +152,15 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
         if path == "/" or path == "/index.html":
             return self.serve_file(os.path.join(STATIC_DIR, "index.html"), "text/html; charset=utf-8")
         elif path.startswith("/static/"):
-            rel = path[len("/static/"):]
-            return self.serve_file(os.path.join(STATIC_DIR, rel))
+            target = safe_join(STATIC_DIR, urllib.parse.unquote(path[len("/static/"):]))
+            if not target:
+                return self.send_error(403, "Forbidden")
+            return self.serve_file(target)
         elif path.startswith("/cache/"):
-            rel = path[len("/cache/"):]
-            return self.serve_file(os.path.join(CACHE_DIR, rel), "image/jpeg")
+            target = safe_join(CACHE_DIR, urllib.parse.unquote(path[len("/cache/"):]))
+            if not target:
+                return self.send_error(403, "Forbidden")
+            return self.serve_file(target, "image/jpeg")
 
         # API Endpoints
         elif path == "/api/games":
@@ -227,6 +272,8 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
         elif path == "/api/level":
             game_id = query.get("game", ["base"])[0]
             lvl_name = query.get("name", ["M01"])[0]
+            if not is_safe_level_name(lvl_name):
+                return self.send_json({"status": "error", "message": "Neplatný název levelu."}, status=400)
             cfg = get_game_cfg(game_id)
             
             is_custom = False
@@ -419,12 +466,39 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        length = int(self.headers.get('Content-Length', 0))
+        # Only accept requests from the editor page itself (blocks other websites from calling the API)
+        origin = self.headers.get("Origin")
+        if origin:
+            origin_host = urllib.parse.urlparse(origin).netloc
+            if origin_host != self.headers.get("Host"):
+                return self.send_error(403, "Cross-origin requests are not allowed")
+
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            return self.send_error(400, "Invalid Content-Length")
+        if length < 0 or length > MAX_BODY_BYTES:
+            return self.send_error(413, "Payload too large")
         post_data = self.rfile.read(length)
         try:
             payload = json.loads(post_data.decode('utf-8'))
         except Exception:
             return self.send_error(400, "Invalid JSON payload")
+        if not isinstance(payload, dict):
+            return self.send_error(400, "Invalid JSON payload")
+
+        # Reject level names that could escape the level folders (e.g. "../../x").
+        # /api/save_custom sanitizes its own "name", the rest must be plain file names.
+        names_to_check = [payload.get("source_level")]
+        if path != "/api/save_custom":
+            names_to_check.append(payload.get("name"))
+        slots = payload.get("slots")
+        if isinstance(slots, dict):
+            names_to_check.extend(slots.keys())
+            names_to_check.extend(v for v in slots.values() if v)
+        for n in names_to_check:
+            if n is not None and not is_safe_level_name(n):
+                return self.send_json({"status": "error", "message": f"Neplatný název levelu: {n!r}"}, status=400)
 
         if path == "/api/install":
             game_id = payload.get("game", "base")
@@ -466,15 +540,8 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                             orig_map = f"{os.path.splitext(target_map)[0]}.map.orig"
                             if not os.path.exists(orig_map):
                                 shutil.copyfile(target_map, orig_map)
-                        mw, mh, vx, vy = int(payload.get("map_width", 64)), int(payload.get("map_height", 64)), 1000, 1000
-                        if os.path.exists(target_map):
-                            existing_map = sow_toolkit.parse_map(open(target_map, "rb").read())
-                            mw, mh = existing_map["width"], existing_map["height"]
-                            vx, vy = existing_map["view"]["x"], existing_map["view"]["y"]
-                        tiles = list(bytes.fromhex(tile_flags_hex))
-                        if len(tiles) == mw * mh:
-                            with open(target_map, "wb") as f:
-                                f.write(sow_toolkit.serialize_map(mw, mh, vx, vy, tiles))
+                        write_map_tile_flags(target_map, tile_flags_hex,
+                                             int(payload.get("map_width", 64)), int(payload.get("map_height", 64)))
                     except Exception as err:
                         print(f"Warning: could not update .map tile_flags: {err}")
 
@@ -548,7 +615,6 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     return self.send_json({"status": "error", "message": "Název mapy nesmí být prázdný."}, status=400)
                 
                 # Sanitize filename
-                import re
                 clean_name = re.sub(r'[^a-zA-Z0-9_\-]', '_', name)
                 data = payload.get("data")
                 src_level = payload.get("source_level")
@@ -588,14 +654,8 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 if payload.get("tile_flags_hex"):
                     try:
                         custom_map = os.path.join(CUSTOM_DIR, f"{clean_name}.map")
-                        mw, mh, vx, vy = int(payload.get("map_width", 64)), int(payload.get("map_height", 64)), 1000, 1000
-                        if os.path.exists(custom_map):
-                            em = sow_toolkit.parse_map(open(custom_map, "rb").read())
-                            mw, mh, vx, vy = em["width"], em["height"], em["view"]["x"], em["view"]["y"]
-                        tiles = list(bytes.fromhex(payload["tile_flags_hex"]))
-                        if len(tiles) == mw * mh:
-                            with open(custom_map, "wb") as f:
-                                f.write(sow_toolkit.serialize_map(mw, mh, vx, vy, tiles))
+                        write_map_tile_flags(custom_map, payload["tile_flags_hex"],
+                                             int(payload.get("map_width", 64)), int(payload.get("map_height", 64)))
                     except Exception as err:
                         print(f"Warning: could not update custom .map tile_flags: {err}")
 
@@ -1304,19 +1364,9 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                         launched = True
                         launch_info = "Odeslán signál přes xdg-open do Steamu."
                     except Exception as e:
-                        launch_info = f"xdg-open steam: {e}"
-                        subprocess.Popen(["wine", os.path.join(game_dir, "State of War.exe")], cwd=game_dir)
-                        launched = True
-                        launch_info = "Spuštěno přes Wine."
-                    except Exception as e:
-                        launch_info = f"Chyba při spuštění Wine: {e}"
-                elif shutil.which("xdg-open"):
-                    try:
-                        subprocess.Popen(["xdg-open", steam_url])
-                        launched = True
-                        launch_info = "Odeslán signál přes xdg-open do Steamu."
-                    except Exception as e:
-                        launch_info = f"xdg-open steam: {e}"
+                        launch_info = f"Chyba při spuštění přes xdg-open: {e}"
+                else:
+                    launch_info = "Nenalezen Wine ani xdg-open. Spusťte hru ručně nebo přes Steam."
 
             return self.send_json({
                 "status": "ok",

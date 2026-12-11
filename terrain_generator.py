@@ -168,7 +168,9 @@ def convert_bmp_to_jpg_system(bmp_bytes: bytes) -> Optional[bytes]:
             pass
 
     # 2. Try ImageMagick / ffmpeg
-    for tool in ['convert', 'magick', 'ffmpeg']:
+    # On Windows 'convert' is the system FAT->NTFS tool (System32\convert.exe), never call it there.
+    tools = ['magick', 'ffmpeg'] if os.name == 'nt' else ['convert', 'magick', 'ffmpeg']
+    for tool in tools:
         try:
             if tool == 'ffmpeg':
                 cmd = ['ffmpeg', '-y', '-i', bmp_path, jpg_path]

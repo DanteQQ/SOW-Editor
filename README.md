@@ -20,7 +20,7 @@ Neoficiální editor misí pro klasickou RTS **State of War** (2001) a její dat
 
 ## Požadavky
 
-- **Python 3.14** (doporučeno, viz [IMPROVEMENTS.md](IMPROVEMENTS.md): na starších verzích zatím padá kvůli chybějícím importům v typových anotacích).
+- **Python 3.10 nebo novější** (otestováno na 3.10, 3.12 a 3.14).
 - Volitelně **Pillow** (`pip install Pillow`) pro hezčí procedurální textury. Bez něj editor použije záložní řešení.
 - Nainstalovaná hra State of War. Warmonger je volitelný.
 
@@ -49,7 +49,7 @@ Pak:
 - **Linux**: `./Spustit_Editor.sh`. Hru spouští přes Wine nebo přes Steam (`xdg-open`).
 - **Ručně**: `python app.py` ve složce `Editor`.
 
-Server poběží na `http://localhost:8088` (pokud je port obsazený, zkusí 8089–8092 a 8080) a sám otevře prohlížeč.
+Server poběží na `http://localhost:8088` (pokud je port obsazený, zkusí 8089–8092 a 8080) a sám otevře prohlížeč. Server je ve výchozím stavu dostupný jen z tohoto počítače. Pro přístup z jiného zařízení v místní síti nastavte před spuštěním proměnnou prostředí `SOW_EDITOR_HOST=0.0.0.0`.
 
 Warmonger editor najde automaticky, pokud leží vedle hry ve složce `State of War Warmonger`.
 

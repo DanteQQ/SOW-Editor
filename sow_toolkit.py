@@ -13,7 +13,7 @@ import struct
 import json
 import io
 from enum import IntEnum
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Tuple
 
 # ==============================================================================
 # Constants & Enums
@@ -469,6 +469,29 @@ def serialize_map(w: int, h: int, view_x: int, view_y: int, tiles: list) -> byte
             tur = 0 if (t & 2) == 0 else 65536
         out.extend(struct.pack('<BBIIIBBB', ty, tx, g, a, tur, 0, 0, 0))
     out.extend(b'\x00\x00\x00\x00\x00')
+    return bytes(out)
+
+MAP_HEADER_SIZE = 21
+MAP_TILE_SIZE = 17
+MAP_GROUND_BLOCKED = 16777213
+MAP_TURRET_BLOCKED = 65536
+
+def apply_tile_flags(map_bytes: bytes, tile_flags: list) -> bytes:
+    """Patch Zone Painter flags (bit 0 = ground blocked, bit 1 = no turrets) into
+    an existing .map. Only tiles whose flag actually changed are rewritten, so the
+    original ground/turret values, the air values and all other bytes are kept."""
+    w, h = struct.unpack('<II', map_bytes[13:21])
+    if len(tile_flags) != w * h:
+        raise ValueError(f"Tile flag count {len(tile_flags)} does not match map size {w}x{h}")
+    out = bytearray(map_bytes)
+    for i, new_flag in enumerate(tile_flags):
+        base = MAP_HEADER_SIZE + i * MAP_TILE_SIZE
+        g, a, t = struct.unpack('<III', out[base + 2:base + 14])
+        if bool(new_flag & 1) != (g != 0):
+            g = MAP_GROUND_BLOCKED if new_flag & 1 else 0
+        if bool(new_flag & 2) != (t != 0):
+            t = MAP_TURRET_BLOCKED if new_flag & 2 else 0
+        struct.pack_into('<III', out, base + 2, g, a, t)
     return bytes(out)
 
 # ==============================================================================
