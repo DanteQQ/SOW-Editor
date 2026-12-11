@@ -964,7 +964,9 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 locked = bool(payload.get("lock_progress"))
                 if save_dir:
                     if locked:
-                        sow_toolkit.lock_campaign_progress(save_dir, is_warmonger=is_wm)
+                        # Re-activating a locked set (e.g. after fixing a map) keeps the progress
+                        if not sow_toolkit.progress_locked(save_dir):
+                            sow_toolkit.lock_campaign_progress(save_dir, is_warmonger=is_wm)
                     else:
                         sow_toolkit.clear_progress_lock(save_dir)
                         sow_toolkit.unlock_all_campaign_missions(save_dir, is_warmonger=is_wm)
