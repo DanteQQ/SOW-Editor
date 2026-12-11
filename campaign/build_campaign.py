@@ -21,6 +21,12 @@ from missions_late import all_missions        # noqa: E402
 MISSIONS = all_missions()
 
 SET_ID = "nova_fronta"
+# The game opens missions in its own order (sow_toolkit.PLAY_ORDER), not by slot
+# number. Mission n of the campaign (n = difficulty rank) goes to the slot the game
+# opens at about that point, keeping the slot's map size (64x64 or 96x80) so the
+# radar frame fits. M01, M02 and M09 are open from the start.
+SLOT_OF = {1: 1, 2: 2, 6: 9, 9: 6, 3: 4, 4: 7, 5: 3, 7: 10, 11: 11, 12: 12, 8: 13, 14: 14,
+           10: 15, 13: 5, 16: 16, 15: 17, 17: 18, 18: 19, 19: 8, 20: 20, 21: 21, 22: 22}
 # Slots that use an existing custom map instead of one built here
 EXTRA_SLOTS = {3: "custom:Tri_Brody"}
 
@@ -48,12 +54,13 @@ def register_set(names):
     path = os.path.join(OUT_DIR, "map_sets.json")
     with open(path, encoding="utf-8") as f:
         sets = json.load(f)
-    slots = {f"M{n:02d}": f"M{n:02d}" for n in range(1, 23)}
-    for n, nm in names.items():
-        slots[f"M{n:02d}"] = f"custom:{nm}"
+    refs = {n: f"custom:{nm}" for n, nm in names.items()}
     for n, ref in EXTRA_SLOTS.items():
         if os.path.exists(os.path.join(OUT_DIR, ref.split(":", 1)[1] + ".edt")):
-            slots[f"M{n:02d}"] = ref
+            refs[n] = ref
+    slots = {f"M{n:02d}": f"M{n:02d}" for n in range(1, 23)}
+    for n, ref in refs.items():
+        slots[f"M{SLOT_OF[n]:02d}"] = ref
     entry = {
         "id": SET_ID,
         "name_cs": "Nová fronta (vlastní kampaň)",

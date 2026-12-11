@@ -710,21 +710,24 @@ PROGRESS_STATUS = {"done": (0x2d, 0x0f), "open": (0x4c, 0x21), "locked": (0x17, 
 PROGRESS_LOCK_FLAG = "postup_zamcen.txt"
 
 
-def generate_locked_player_cfg(is_warmonger: bool = False, open_missions: int = 1) -> bytes:
-    """player.cfg with a fresh campaign: missions before `open_missions` done,
-    mission `open_missions` available, the rest locked."""
+# Base game unlock order, read from the exe (code at file offset 0x559a0): a new
+# campaign starts with M01, M02 and M09 open; every won mission opens the first
+# still-locked mission of UNLOCK_ORDER, and M22 opens once M01-M21 are all won.
+START_OPEN = (1, 2, 9)
+UNLOCK_ORDER = (6, 4, 7, 3, 10, 11, 12, 13, 14, 15, 5, 16, 17, 18, 19, 8, 20, 21)
+PLAY_ORDER = START_OPEN + UNLOCK_ORDER + (22,)
+
+
+def generate_locked_player_cfg(is_warmonger: bool = False, open_missions=None) -> bytes:
+    """player.cfg of a fresh campaign: the missions in `open_missions` available
+    (M01, M02 and M09 in the base game, as in a new game), the rest locked."""
+    if open_missions is None:
+        open_missions = (1,) if is_warmonger else START_OPEN
     data = bytearray(generate_unlocked_player_cfg(is_warmonger=is_warmonger, unlock_all=True))
     base = 4 + (2000 if is_warmonger else 79) + 21
     col = 1 if is_warmonger else 0
     for i in range(50):
-        if i == 0:
-            st = "locked"
-        elif i < open_missions:
-            st = "done"
-        elif i == open_missions:
-            st = "open"
-        else:
-            st = "locked"
+        st = "open" if i in open_missions else "locked"
         data[base + 2 * i] = (PROGRESS_STATUS[st][col] + i * 0x86) & 0xff
     return bytes(data)
 
