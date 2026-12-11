@@ -14,11 +14,9 @@ def m11():
     m.blob(13, 54, 11, 7, LAND, rough=1)
     m.blob(46, 9, 14, 6, LAND, rough=1)
     # switchbacks: every leg runs across the mountain, turns are small ledges
-    road = [(16, 48), (54, 45), (55, 38), (9, 35), (8, 28), (54, 25), (55, 19), (44, 13)]
-    m.path(road, 1.4)
-    for x, y in [(54, 45), (55, 38), (9, 35), (8, 28), (54, 25), (55, 19)]:
-        m.blob(x, y, 3.2, 3.2, LAND, rough=0.5)
-    m.blob(31, 31, 4, 3, LAND, rough=0.5)    # ledge with the mine, halfway up
+    road = [(14, 48), (52, 47), (52, 33), (11, 33), (11, 20), (48, 20), (46, 12)]
+    m.path(road, 3.0)
+    m.blob(31, 28, 2.6, 2.4, LAND, rough=0.3)  # ledge with the mine, halfway up
 
     m.hq("player", 6, 54)
     m.bld("MEDIUM_FACTORY", "player", 13, 54, level=2, production=["L_ARMOR", "L_ARTI", "L_FLAME"], upgrades=[1, 1, 1])
@@ -31,11 +29,11 @@ def m11():
     m.bld("RADAR", "enemy", 56, 10, production=["FIGHTER", "BOMBER"])
     m.turrets("enemy", 48, 9, {"ion": 3, "led": 2, "aa": 3}, 3, 8)
     # a guard post on every second bend
-    for x, y, spec in [(55, 38, {"def": 2}), (8, 28, {"def": 1, "ion": 1}), (55, 19, {"ion": 1, "led": 1})]:
+    for x, y, spec in [(52, 40, {"def": 2}), (11, 26, {"def": 1, "ion": 1}), (40, 20, {"ion": 1, "led": 1})]:
         m.turrets("enemy", x, y, spec, 0, 3)
-    m.squad("enemy", 44, 13, ["M_ARMOR", "L_ARMOR", "L_FLAME"], r_max=3)
+    m.squad("enemy", 46, 16, ["M_ARMOR", "L_ARMOR", "L_FLAME"], r_max=3)
 
-    m.bld("MINE", "neutral", 30, 30, production=["GOLD_1", "GOLD_2", "GOLD_3"])
+    m.bld("MINE", "neutral", 30, 27, production=["GOLD_1", "GOLD_2", "GOLD_3"])
     m.border()
     m.rules.update(credits=(3500, 4000), air_player={"bomber": 2, "fighter": 1}, air_enemy={"fighter": 2, "bomber": 1},
                    turrets_player=("def", "aa", "ion", "led"), turrets_enemy=("def", "aa", "ion", "led"),
@@ -55,20 +53,20 @@ def m11():
 def m17():
     m = Mission("K17_Lavova_stezka", 96, 80, "volcanic", 2717)
     m.rect(1, 1, 94, 78, ROCK)
-    for cx, cy, rx, ry in [(26, 30, 7, 5), (70, 62, 8, 5), (58, 8, 6, 4), (88, 46, 4, 6)]:
+    for cx, cy, rx, ry in [(30, 31, 5, 4), (70, 62, 8, 5), (58, 8, 6, 4), (88, 46, 4, 6)]:
         m.blob(cx, cy, rx, ry, WATER, rough=2)          # lava pools in the rock
     m.blob(14, 66, 13, 10, LAND, rough=1)               # our camp
     m.blob(82, 13, 13, 10, LAND, rough=1)               # enemy base
     m.blob(48, 30, 7, 6, LAND, rough=1)                 # outpost halfway
     road = [(24, 62), (36, 66), (40, 50), (16, 44), (18, 22), (44, 16), (48, 30), (54, 44),
             (74, 46), (76, 28), (80, 20)]
-    m.path(road, 1.5)
+    m.path(road, 2.8)
     # two lava streams the road has to cross on narrow fords
     m.band([(30, 40), (30, 58)], 1.3, WATER, wobble=0.3)
     m.band([(64, 36), (64, 56)], 1.3, WATER, wobble=0.3)
-    m.path([(26, 47), (34, 48)], 1.1, no_turret=True)
-    m.path([(60, 45), (68, 45)], 1.1, no_turret=True)
-    m.keep_clear += [(30, 47, 4), (64, 45, 4)]
+    m.path([(26, 47), (34, 48)], 2.8, no_turret=True)
+    m.path([(60, 45), (68, 45)], 2.8, no_turret=True)
+    m.keep_clear += [(30, 47, 6), (64, 45, 6)]
     m.blob(37, 52, 2.5, 2.5, LAND, rough=0.3)          # ledges for the ford guards
     m.blob(70, 47, 2.5, 2.5, LAND, rough=0.3)
 
@@ -117,7 +115,7 @@ def m20():
     m.band([(38, 25), (64, 25)], 1.6, ROCK, wobble=0.8)
     m.band([(0, 38), (26, 38)], 1.6, ROCK, wobble=0.8)
     m.band([(38, 38), (64, 38)], 1.6, ROCK, wobble=0.8)
-    m.path([(32, 22), (32, 41)], 1.4, no_turret=True)          # the last bridge
+    m.path([(32, 22), (32, 41)], 3.0, no_turret=True)          # the last bridge
     m.keep_clear += [(32, 31, 10)]
     m.blob(16, 48, 5, 4, ROCK)
     m.blob(48, 50, 5, 4, ROCK)
