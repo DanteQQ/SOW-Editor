@@ -91,5 +91,37 @@
       "M21": "M21",
       "M22": "M22"
     }
+  },
+  {
+    "id": "nova_fronta",
+    "name_cs": "Nová fronta (vlastní kampaň)",
+    "name_en": "New Front (custom campaign)",
+    "description_cs": "Vlastní kampaň se stoupající obtížností: mírné pásmo, poušť, sníh a sopky. Sloty bez nové mise mají původní mise.",
+    "description_en": "Custom campaign with rising difficulty. Slots without a new mission keep the originals.",
+    "slots": {
+      "M01": "custom:K01_Predmosti",
+      "M02": "custom:K02_Zelene_udoli",
+      "M03": "custom:Tri_Brody",
+      "M04": "custom:K04_Lesni_val",
+      "M05": "custom:K05_Jezerni_ostrov",
+      "M06": "custom:K06_Pisecna_brana",
+      "M07": "custom:K07_Ztracena_oaza",
+      "M08": "custom:K08_Pisecna_boure",
+      "M09": "custom:K09_Kanon_vezi",
+      "M10": "custom:K10_Dvoji_hrozba",
+      "M11": "custom:K11_Zamrzle_jezero",
+      "M12": "custom:K12_Horsky_prusmyk",
+      "M13": "custom:K13_Polarni_plosina",
+      "M14": "custom:K14_Ledovy_fjord",
+      "M15": "custom:K15_Bile_peklo",
+      "M16": "custom:K16_Popelave_pole",
+      "M17": "custom:K17_Lavove_reky",
+      "M18": "custom:K18_Krater",
+      "M19": "custom:K19_Ohnivy_prstenec",
+      "M20": "custom:K20_Posledni_most",
+      "M21": "custom:K21_Zelezna_pevnost",
+      "M22": "custom:K22_Srdce_nepritele"
+    },
+    "lock_progress": true
   }
 ]

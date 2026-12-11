@@ -242,6 +242,40 @@ def set_slot_briefing(cfg, slot_n, fields=None, src_n=None):
                 fh.write(new)
 
 
+def write_launch_bats(cfg):
+    """(Re)write the game's launcher .bat files. They copy the unlocked player.cfg
+    over the real one before starting, unless the campaign progress is locked."""
+    game_dir = cfg["path"]
+    is_wm = cfg.get("is_warmonger", False)
+    exe_name = "State of War Warmonger.exe" if is_wm else "State of War.exe"
+    flag = sow_toolkit.PROGRESS_LOCK_FLAG
+    unlock = (
+        f"if not exist \"Savegame\\{flag}\" (\r\n"
+        "  if exist \"Savegame\\player_unlocked.cfg\" copy /y \"Savegame\\player_unlocked.cfg\" \"Savegame\\player.cfg\" >nul 2>&1\r\n"
+        "  if exist \"Savegame\\player2_unlocked.cfg\" copy /y \"Savegame\\player2_unlocked.cfg\" \"Savegame\\player2.cfg\" >nul 2>&1\r\n"
+        ")\r\n"
+    )
+    bat_content = "@echo off\r\ncd /d \"%~dp0\"\r\n" + unlock + f"start \"\" \"{exe_name}\"\r\n"
+    for name in ["spustit_hru.bat", "spusti hru.bat", "Run_Game.bat"]:
+        with open(os.path.join(game_dir, name), "w", encoding="cp1250", newline="") as f:
+            f.write(bat_content)
+    with open(os.path.join(game_dir, "Odemknout_Vsechny_Mise.bat"), "w", encoding="cp1250", newline="") as f:
+        f.write(
+            "@echo off\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "echo ====================================================\r\n"
+            "echo   State of War - Odemknuti vsech misi / Unlock All\r\n"
+            "echo ====================================================\r\n"
+            f"if exist \"Savegame\\{flag}\" del \"Savegame\\{flag}\"\r\n"
+            "if exist \"Savegame\\player_unlocked.cfg\" copy /y \"Savegame\\player_unlocked.cfg\" \"Savegame\\player.cfg\" >nul 2>&1\r\n"
+            "if exist \"Savegame\\player2_unlocked.cfg\" copy /y \"Savegame\\player2_unlocked.cfg\" \"Savegame\\player2.cfg\" >nul 2>&1\r\n"
+            "echo [OK] Vsechny mise byly uspesne odemceny!\r\n"
+            "echo [OK] All campaign missions have been unlocked!\r\n"
+            "echo.\r\n"
+            "pause\r\n"
+        )
+
+
 def get_game_cfg(game_id: str):
     for g in GAMES_CONFIG:
         if g["id"] == game_id:
@@ -797,12 +831,14 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 cfg = get_game_cfg(game_id)
                 save_dir = cfg.get("savegame_path")
                 is_wm = cfg.get("is_warmonger", False)
+                sow_toolkit.clear_progress_lock(save_dir)
                 res = sow_toolkit.unlock_all_campaign_missions(save_dir, is_warmonger=is_wm)
 
                 # Also unlock the other game if present on disk
                 for other_g in GAMES_CONFIG:
                     if other_g["id"] != game_id and os.path.exists(other_g.get("savegame_path", "")):
                         try:
+                            sow_toolkit.clear_progress_lock(other_g["savegame_path"])
                             sow_toolkit.unlock_all_campaign_missions(other_g["savegame_path"], is_warmonger=other_g.get("is_warmonger", False))
                         except Exception:
                             pass
@@ -921,14 +957,27 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                             try: os.remove(os.path.join(CACHE_DIR, c))
                             except Exception: pass
 
-                # Automatically unlock all missions so the active set is immediately playable
+                # Progress: a set may ask for a fresh, locked campaign (missions open one
+                # by one); otherwise every mission is unlocked so the set is playable at once.
                 save_dir = cfg.get("savegame_path")
+                is_wm = cfg.get("is_warmonger", False)
+                locked = bool(payload.get("lock_progress"))
                 if save_dir:
-                    sow_toolkit.unlock_all_campaign_missions(save_dir, is_warmonger=cfg.get("is_warmonger", False))
-
+                    if locked:
+                        sow_toolkit.lock_campaign_progress(save_dir, is_warmonger=is_wm)
+                    else:
+                        sow_toolkit.clear_progress_lock(save_dir)
+                        sow_toolkit.unlock_all_campaign_missions(save_dir, is_warmonger=is_wm)
+                try:
+                    write_launch_bats(cfg)
+                except Exception as err:
+                    print(f"Could not write BAT files: {err}")
+                progress_msg = ("postup kampaně začíná od 1. mise, další se odemykají postupně (původní postup je v Savegame\\player.cfg.pred_kampani)"
+                                if locked else "všechny mise odemčeny")
                 return self.send_json({
                     "status": "ok",
-                    "message": f"Sada map úspěšně aktivována do kampaně! Upraveno {installed_count} souborů a všechny mise odemčeny."
+                    "locked": locked,
+                    "message": f"Sada map úspěšně aktivována do kampaně! Upraveno {installed_count} souborů, {progress_msg}."
                 })
             except Exception as e:
                 return self.send_json({"status": "error", "message": str(e)}, status=500)
@@ -1424,56 +1473,18 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
             save_dir = cfg.get("savegame_path")
             is_wm = cfg.get("is_warmonger", False)
 
-            # Auto-unlock all campaign missions before launching
-            if save_dir:
+            # Auto-unlock all campaign missions before launching (not when the
+            # active map set keeps its progress locked)
+            if save_dir and not sow_toolkit.progress_locked(save_dir):
                 try:
                     sow_toolkit.unlock_all_campaign_missions(save_dir, is_warmonger=is_wm)
                 except Exception as e:
                     print(f"Could not auto-unlock missions: {e}")
 
-            # 1. Create launcher BATs in the game dir for Windows users (with auto-unlock)
+            # 1. Launcher BATs in the game dir for Windows users
             exe_name = "State of War Warmonger.exe" if is_wm else "State of War.exe"
-            bat_path = os.path.join(game_dir, "spustit_hru.bat")
-            bat_path_alt = os.path.join(game_dir, "spusti hru.bat")
-            bat_en_path = os.path.join(game_dir, "Run_Game.bat")
-            unlock_bat_path = os.path.join(game_dir, "Odemknout_Vsechny_Mise.bat")
-            
-            bat_content = (
-                "@echo off\r\n"
-                "cd /d \"%~dp0\"\r\n"
-                "if exist \"Savegame\\player_unlocked.cfg\" (\r\n"
-                "    copy /y \"Savegame\\player_unlocked.cfg\" \"Savegame\\player.cfg\" >nul 2>&1\r\n"
-                ")\r\n"
-                "if exist \"Savegame\\player2_unlocked.cfg\" (\r\n"
-                "    copy /y \"Savegame\\player2_unlocked.cfg\" \"Savegame\\player2.cfg\" >nul 2>&1\r\n"
-                ")\r\n"
-                f"start \"\" \"{exe_name}\"\r\n"
-            )
-
             try:
-                for bp in [bat_path, bat_path_alt, bat_en_path]:
-                    with open(bp, "w", encoding="cp1250", newline="\r\n") as f:
-                        f.write(bat_content)
-                
-                # Dedicated unlock bat
-                with open(unlock_bat_path, "w", encoding="cp1250", newline="\r\n") as f:
-                    f.write(
-                        "@echo off\r\n"
-                        "cd /d \"%~dp0\"\r\n"
-                        "echo ====================================================\r\n"
-                        "echo   State of War - Odemknuti vsech misi / Unlock All\r\n"
-                        "echo ====================================================\r\n"
-                        "if exist \"Savegame\\player_unlocked.cfg\" (\r\n"
-                        "    copy /y \"Savegame\\player_unlocked.cfg\" \"Savegame\\player.cfg\" >nul 2>&1\r\n"
-                        ")\r\n"
-                        "if exist \"Savegame\\player2_unlocked.cfg\" (\r\n"
-                        "    copy /y \"Savegame\\player2_unlocked.cfg\" \"Savegame\\player2.cfg\" >nul 2>&1\r\n"
-                        ")\r\n"
-                        "echo [OK] Vsechny mise byly uspesne odemceny!\r\n"
-                        "echo [OK] All campaign missions have been unlocked!\r\n"
-                        "echo.\r\n"
-                        "pause\r\n"
-                    )
+                write_launch_bats(cfg)
             except Exception as e:
                 print(f"Could not write BAT files: {e}")
 
@@ -1497,7 +1508,7 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                         else:
                             subprocess.Popen(["cmd.exe", "/c", "start", "", exe_name], cwd=game_dir)
                         launched = True
-                        launch_info = "Hra byla úspěšně spuštěna (pracovní složka nastavena, mise odemčeny)."
+                        launch_info = "Hra byla úspěšně spuštěna."
                     except Exception as e:
                         try:
                             webbrowser.open(steam_url)
@@ -1533,7 +1544,7 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 "launched": launched,
                 "launch_info": launch_info,
                 "steam_url": steam_url,
-                "bat_path": bat_path,
+                "bat_path": os.path.join(game_dir, "spustit_hru.bat"),
                 "message": "Požadavek na spuštění odeslán."
             })
 

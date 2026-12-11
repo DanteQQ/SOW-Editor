@@ -4621,7 +4621,10 @@ class LevelEditor {
     if (!this.currentMapSet) return;
     const btn = document.getElementById("btnActivateMapSet");
     btn.disabled = true;
-    this.showNotification("⏳ Aktivuji sadu map a odemykám mise kampaně...", "info");
+    if (this.currentMapSet.lock_progress && !confirm(this.currentLang === "cs"
+        ? "Tato sada začíná kampaň od 1. mise a další mise se odemykají postupně. Současný postup ve hře se zazálohuje a přepíše. Pokračovat?"
+        : "This set starts the campaign over from mission 1 and unlocks missions one by one. Your current progress is backed up and replaced. Continue?")) { btn.disabled = false; return; }
+    this.showNotification("⏳ Aktivuji sadu map...", "info");
 
     try {
       const res = await fetch("/api/map_sets/activate", {
@@ -4629,7 +4632,8 @@ class LevelEditor {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           game: this.currentGame,
-          slots: this.currentMapSet.slots || {}
+          slots: this.currentMapSet.slots || {},
+          lock_progress: !!this.currentMapSet.lock_progress
         })
       });
       const data = await res.json();

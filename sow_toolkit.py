@@ -704,6 +704,67 @@ def generate_unlocked_player_cfg(is_warmonger: bool = False, unlock_all: bool = 
     noise2 = bytes(random.randint(0, 255) for _ in range(113))
     return header + noise1 + chk + bytes(level_bytes) + noise2
 
+# Mission status bytes in player.cfg (index i = mission Mi, 0 = tutorial). Values
+# read from real save files: 0x2d completed, 0x4c available (next to play), 0x17 locked.
+PROGRESS_STATUS = {"done": (0x2d, 0x0f), "open": (0x4c, 0x21), "locked": (0x17, 0x15)}
+PROGRESS_LOCK_FLAG = "postup_zamcen.txt"
+
+
+def generate_locked_player_cfg(is_warmonger: bool = False, open_missions: int = 1) -> bytes:
+    """player.cfg with a fresh campaign: missions before `open_missions` done,
+    mission `open_missions` available, the rest locked."""
+    data = bytearray(generate_unlocked_player_cfg(is_warmonger=is_warmonger, unlock_all=True))
+    base = 4 + (2000 if is_warmonger else 79) + 21
+    col = 1 if is_warmonger else 0
+    for i in range(50):
+        if i == 0:
+            st = "locked"
+        elif i < open_missions:
+            st = "done"
+        elif i == open_missions:
+            st = "open"
+        else:
+            st = "locked"
+        data[base + 2 * i] = (PROGRESS_STATUS[st][col] + i * 0x86) & 0xff
+    return bytes(data)
+
+
+def read_player_progress(cfg_bytes: bytes, is_warmonger: bool = False) -> List[str]:
+    base = 4 + (2000 if is_warmonger else 79) + 21
+    col = 1 if is_warmonger else 0
+    names = {v[col]: k for k, v in PROGRESS_STATUS.items()}
+    return [names.get((cfg_bytes[base + 2 * i] - i * 0x86) & 0xff, "?") for i in range(50)]
+
+
+def lock_campaign_progress(savegame_dir: str, is_warmonger: bool = False) -> str:
+    """Start the campaign over with only mission 1 open. The previous player.cfg is
+    kept as player.cfg.pred_kampani (once) and a flag file tells the launchers not to
+    unlock everything again."""
+    import shutil
+    cfg_name = "player2.cfg" if is_warmonger else "player.cfg"
+    os.makedirs(savegame_dir, exist_ok=True)
+    target = os.path.join(savegame_dir, cfg_name)
+    keep = target + ".pred_kampani"
+    if os.path.exists(target) and not os.path.exists(keep):
+        shutil.copyfile(target, keep)
+    with open(target, "wb") as f:
+        f.write(generate_locked_player_cfg(is_warmonger))
+    with open(os.path.join(savegame_dir, PROGRESS_LOCK_FLAG), "w", encoding="utf-8") as f:
+        f.write("Postup kampane je zamceny editorem (mise se odemykaji postupne).\n"
+                "Smazanim tohoto souboru nebo tlacitkem Odemknout mise v editoru se zamek zrusi.\n")
+    return target
+
+
+def progress_locked(savegame_dir: str) -> bool:
+    return bool(savegame_dir) and os.path.exists(os.path.join(savegame_dir, PROGRESS_LOCK_FLAG))
+
+
+def clear_progress_lock(savegame_dir: str):
+    f = os.path.join(savegame_dir or "", PROGRESS_LOCK_FLAG)
+    if savegame_dir and os.path.exists(f):
+        os.remove(f)
+
+
 def unlock_all_campaign_missions(savegame_dir: str, is_warmonger: bool = False) -> str:
     """
     Safely unlocks all campaign missions by writing a verified unlocked player.cfg/player2.cfg.
