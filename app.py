@@ -151,6 +151,97 @@ def make_blank_tmi(map_path):
         return None
 
 
+def read_meta(levels_dir: str, name: str) -> dict:
+    meta_file = os.path.join(levels_dir, f"{name}.meta.json")
+    try:
+        with open(meta_file, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        return meta if isinstance(meta, dict) else {}
+    except Exception:
+        return {}
+
+
+def update_meta(levels_dir: str, name: str, **updates):
+    """Merge keys into <name>.meta.json; a value of None removes the key and an
+    empty result removes the file (air drops and briefing live side by side)."""
+    meta = read_meta(levels_dir, name)
+    for k, v in updates.items():
+        if v is None:
+            meta.pop(k, None)
+        else:
+            meta[k] = v
+    meta_file = os.path.join(levels_dir, f"{name}.meta.json")
+    try:
+        if meta:
+            with open(meta_file, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, ensure_ascii=False)
+        elif os.path.exists(meta_file):
+            os.remove(meta_file)
+    except Exception as err:
+        print(f"Warning: could not write {meta_file}: {err}")
+
+
+def slot_number(name):
+    """M01..M22 -> 1..22, anything else -> None."""
+    m = re.fullmatch(r"[Mm](\d+)", str(name or "").strip())
+    if m and 1 <= int(m.group(1)) <= sow_toolkit.BRIEFING_MISSIONS:
+        return int(m.group(1))
+    return None
+
+
+def language_files(cfg) -> list:
+    lang_dir = os.path.join(cfg["path"], "Data", "Language")
+    out = []
+    for fname in sow_toolkit.LANGUAGE_FILES:
+        f = find_file_case_insensitive(lang_dir, fname)
+        if f and os.path.exists(f):
+            out.append(f)
+    return out
+
+
+def active_language_file(cfg):
+    """The language file the game uses, chosen by Data/lang.dat (index into LANGUAGE_FILES)."""
+    lang_dir = os.path.join(cfg["path"], "Data", "Language")
+    try:
+        with open(os.path.join(cfg["path"], "Data", "lang.dat"), "r") as f:
+            idx = int(f.read().strip() or 0)
+        fname = sow_toolkit.LANGUAGE_FILES[idx]
+    except Exception:
+        fname = "langEN.txt"
+    f = find_file_case_insensitive(lang_dir, fname)
+    return f if f and os.path.exists(f) else None
+
+
+def read_slot_briefing(cfg, slot_n):
+    f = active_language_file(cfg)
+    if not f or not slot_n:
+        return None
+    with open(f, "rb") as fh:
+        return sow_toolkit.read_briefing(fh.read(), slot_n)
+
+
+def set_slot_briefing(cfg, slot_n, fields=None, src_n=None):
+    """Write a briefing for campaign slot `slot_n` into every language file.
+    fields=None copies the original texts of mission `src_n` (default: the slot's
+    own) from the *.orig backup. Each file is backed up once as *.orig."""
+    for f in language_files(cfg):
+        orig = f + ".orig"
+        if fields is None and (src_n or slot_n) == slot_n and not os.path.exists(orig):
+            continue  # never changed, nothing to restore
+        if not os.path.exists(orig):
+            shutil.copyfile(f, orig)
+        with open(f, "rb") as fh:
+            cur = fh.read()
+        if fields is None:
+            with open(orig, "rb") as fh:
+                new = sow_toolkit.copy_briefing(cur, fh.read(), src_n or slot_n, slot_n)
+        else:
+            new = sow_toolkit.patch_briefing(cur, slot_n, fields)
+        if new != cur:
+            with open(f, "wb") as fh:
+                fh.write(new)
+
+
 def get_game_cfg(game_id: str):
     for g in GAMES_CONFIG:
         if g["id"] == game_id:
@@ -361,6 +452,16 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                             edt_data["air_drops"] = meta["air_drops"]
                 except Exception:
                     pass
+            # Briefing: custom maps keep it in .meta.json, campaign slots in the language files
+            try:
+                if is_custom:
+                    briefing = read_meta(levels_dir, clean_name).get("briefing")
+                else:
+                    briefing = read_slot_briefing(cfg, slot_number(clean_name))
+                if briefing:
+                    edt_data["briefing"] = briefing
+            except Exception as err:
+                print(f"Warning: could not read briefing: {err}")
 
             # Map integrity validation
             issues = sow_toolkit.validate_level(edt_data, map_data)
@@ -564,17 +665,15 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     except Exception as err:
                         print(f"Warning: could not update .map tile_flags: {err}")
 
-                # Save air_drops metadata if present
-                meta_file = os.path.join(levels_dir, f"{clean_name}.meta.json")
-                if "air_drops" in data:
-                    try:
-                        with open(meta_file, 'w', encoding='utf-8') as f:
-                            json.dump({"air_drops": data["air_drops"]}, f, indent=2)
-                    except Exception as err:
-                        print(f"Warning: could not write {meta_file}: {err}")
-                elif os.path.exists(meta_file):
-                    try: os.remove(meta_file)
-                    except Exception: pass
+                # Air drops (and a custom map's briefing) live in .meta.json
+                briefing = data.get("briefing") if isinstance(data.get("briefing"), dict) else None
+                if is_custom:
+                    update_meta(levels_dir, clean_name, air_drops=data.get("air_drops"), briefing=briefing)
+                else:
+                    update_meta(levels_dir, clean_name, air_drops=data.get("air_drops"))
+                    slot_n = slot_number(clean_name)
+                    if briefing and slot_n and briefing != read_slot_briefing(cfg, slot_n):
+                        set_slot_briefing(cfg, slot_n, briefing)
 
                 return self.send_json({
                     "status": "ok",
@@ -681,13 +780,8 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     except Exception as err:
                         print(f"Warning: could not update custom .map tile_flags: {err}")
 
-                # Save air_drops metadata if present
-                if "air_drops" in data:
-                    meta_file = os.path.join(CUSTOM_DIR, f"{clean_name}.meta.json")
-                    try:
-                        with open(meta_file, 'w', encoding='utf-8') as f:
-                            json.dump({"air_drops": data["air_drops"]}, f, indent=2)
-                    except Exception: pass
+                briefing = data.get("briefing") if isinstance(data.get("briefing"), dict) else None
+                update_meta(CUSTOM_DIR, clean_name, air_drops=data.get("air_drops"), briefing=briefing)
 
                 return self.send_json({
                     "status": "ok",
@@ -746,8 +840,11 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     if not src_name:
                         continue
 
+                    slot_n = slot_number(slot_name)
                     # If slot retains default/original map
                     if src_name == slot_name:
+                        if slot_n:
+                            set_slot_briefing(cfg, slot_n)
                         # Restore original if this slot was previously replaced
                         for ext in LEVEL_FILE_EXTS:
                             target_file = find_file_case_insensitive(levels_dir, f"{slot_name}{ext}")
@@ -762,6 +859,15 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     is_src_wm = src_name.startswith("wm:") or src_name.startswith("warmonger:")
                     clean_src = src_name.replace("custom:", "").replace("wm:", "").replace("warmonger:", "").strip()
                     
+                    # Briefing texts follow the map into the slot
+                    if slot_n:
+                        if is_src_custom:
+                            set_slot_briefing(cfg, slot_n, read_meta(CUSTOM_DIR, clean_src).get("briefing"))
+                        elif is_src_wm:
+                            set_slot_briefing(cfg, slot_n)
+                        else:
+                            set_slot_briefing(cfg, slot_n, src_n=slot_number(clean_src) or slot_n)
+
                     if is_src_custom:
                         src_dir = CUSTOM_DIR
                     elif is_src_wm:
@@ -842,6 +948,12 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                             shutil.copyfile(orig_path, target_path)
                             restored_count += 1
 
+                # Briefing texts
+                for f in language_files(cfg):
+                    if os.path.exists(f + ".orig"):
+                        shutil.copyfile(f + ".orig", f)
+                        restored_count += 1
+
                 # Invalidate cache
                 for c in os.listdir(CACHE_DIR):
                     if c.startswith(f"{game_id}_"):
@@ -877,6 +989,10 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 if os.path.exists(backup_file):
                     shutil.copyfile(backup_file, target_file)
                     restored.append(ext)
+
+            if slot_number(name) and any(os.path.exists(f + ".orig") for f in language_files(cfg)):
+                set_slot_briefing(cfg, slot_number(name))
+                restored.append("briefing")
 
             # Invalidate cached preview image
             cached_img_name = f"{game_id}_{name.upper()}.jpg"

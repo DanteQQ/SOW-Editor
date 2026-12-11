@@ -13,7 +13,7 @@ import base64
 from typing import Dict, Any, Tuple, List, Optional
 
 try:
-    from PIL import Image, ImageFilter, ImageDraw, ImageOps, ImageEnhance
+    from PIL import Image, ImageFilter, ImageDraw, ImageOps, ImageEnhance, ImageChops, ImageMath
     HAS_PIL = True
 except ImportError:
     HAS_PIL = False
@@ -22,6 +22,8 @@ except ImportError:
     ImageDraw = None
     ImageOps = None
     ImageEnhance = None
+    ImageChops = None
+    ImageMath = None
 
 import sow_toolkit
 
@@ -325,6 +327,154 @@ class ProceduralNoise:
                 
         return total
 
+def _fmath(fn, **imgs):
+    """ImageMath on float copies of 'L' images; the result is clamped back to 'L'."""
+    out = ImageMath.lambda_eval(fn, **{k: v.convert('F') for k, v in imgs.items()})
+    return out.convert('L')  # Pillow clamps F -> L to 0..255
+
+
+def _noise_image(w, h, cell, rng):
+    """Smooth value noise as an 'L' image of size w x h; `cell` = feature size in px."""
+    sw, sh = max(2, w // cell + 2), max(2, h // cell + 2)
+    small = Image.frombytes('L', (sw, sh), bytes(rng.randrange(256) for _ in range(sw * sh)))
+    return small.resize((w, h), resample=Image.Resampling.BICUBIC)
+
+
+def _soft_mask(tile_mask, img_w, img_h, rng, roughness=0.6):
+    """Upscale a per-tile 0/255 mask to pixels with an organic, slightly ragged
+    outline that still follows the tile grid (edge within a few px of the tile edge)."""
+    big = tile_mask.resize((img_w, img_h), resample=Image.Resampling.BILINEAR)
+    big = big.filter(ImageFilter.GaussianBlur(radius=6))
+    wobble = Image.blend(_noise_image(img_w, img_h, 28, rng), _noise_image(img_w, img_h, 10, rng), 0.25)
+    mixed = _fmath(
+        lambda a: a['m'] + (a['n'] - 128) * roughness, m=big, n=wobble).convert('L')
+    hard = mixed.point(lambda v: 255 if v > 128 else 0)
+    return hard.filter(ImageFilter.GaussianBlur(radius=1.2))
+
+
+def _shift(mask, dx, dy):
+    return mask.transform(mask.size, Image.Transform.AFFINE, (1, 0, -dx, 0, 1, -dy), fillcolor=0)
+
+
+def _paint_surface_pil(width, height, biome_cfg, ground_grid, elev, cutoff, seed):
+    """Detailed terrain painting: textured ground, layered rock with a lit
+    north-west rim, cast shadows to the south-east, sandy shores and water depth."""
+    rng = random.Random(seed * 7 + 3)
+    ts = 32
+    W, H = width * ts, height * ts
+
+    rock_t = Image.new('L', (width, height))
+    water_t = Image.new('L', (width, height))
+    rock_t.putdata([255 if ground_grid[y][x] != 0 and elev[y][x] >= cutoff else 0
+                    for y in range(height) for x in range(width)])
+    water_t.putdata([255 if ground_grid[y][x] != 0 and elev[y][x] < cutoff else 0
+                     for y in range(height) for x in range(width)])
+    rock = _soft_mask(rock_t, W, H, rng, 0.7)
+    water = _soft_mask(water_t, W, H, rng, 0.5)
+
+    elev_im = Image.new('L', (width, height))
+    elev_im.putdata([max(0, min(255, int(elev[y][x] * 255))) for y in range(height) for x in range(width)])
+    elev_big = elev_im.resize((W, H), resample=Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(8))
+
+    big_n = _noise_image(W, H, 96, rng)
+    mid_n = _noise_image(W, H, 24, rng)
+    fine_n = _noise_image(W, H, 6, rng)
+    rock_n = _noise_image(W, H, 14, rng)
+    rock_big = _noise_image(W, H, 40, rng)
+    grain = Image.frombytes('L', (W // 2, H // 2), bytes(rng.randrange(112, 145) for _ in range((W // 2) * (H // 2)))).resize((W, H))
+
+    def gradient(lo, mid, hi, t_img):
+        """Colour an 'L' image through lo -> mid -> hi."""
+        lut = []
+        for ch in range(3):
+            for v in range(256):
+                t = v / 255.0
+                c = lo[ch] + (mid[ch] - lo[ch]) * t * 2 if t < 0.5 else mid[ch] + (hi[ch] - mid[ch]) * (t - 0.5) * 2
+                lut.append(max(0, min(255, int(c))))
+        return Image.merge('RGB', [t_img] * 3).point(lut)
+
+    # Ground: large patches of tone, medium mottling, fine grass/soil grain
+    g_t = _fmath(lambda a: a['b'] * 0.55 + a['m'] * 0.3 + a['e'] * 0.15, b=big_n, m=mid_n, e=elev_big).convert('L')
+    g_t = ImageOps.autocontrast(g_t, cutoff=1).point(lambda v: 64 + v // 2)
+    ground = gradient(biome_cfg['passable_low'], biome_cfg['passable_mid'], biome_cfg['passable_high'], g_t)
+    tufts = fine_n.point(lambda v: 255 if v > 168 else 0).filter(ImageFilter.GaussianBlur(1))
+    ground = Image.composite(ImageEnhance.Brightness(ground).enhance(0.85), ground, tufts.point(lambda v: v * 0.4))
+    trails = mid_n.point(lambda v: 255 if 122 < v < 128 else 0).filter(ImageFilter.GaussianBlur(2.5))
+    ground = Image.composite(Image.new('RGB', (W, H), biome_cfg['trail']), ground, trails.point(lambda v: v * 0.35))
+
+    # Rock: layered strata + cracks, darker toward the foot
+    r_t = _fmath(lambda a: a['b'] * 0.6 + a['f'] * 0.25 + a['m'] * 0.15, b=rock_big, f=rock_n, m=mid_n).convert('L')
+    r_t = ImageOps.autocontrast(r_t, cutoff=1)
+    rock_col = gradient(biome_cfg['blocked_low'], biome_cfg['blocked_mid'], biome_cfg['blocked_high'], r_t)
+    cracks = rock_n.filter(ImageFilter.FIND_EDGES).point(lambda v: 255 if v > 9 else 0).filter(ImageFilter.GaussianBlur(0.8))
+    rock_col = Image.composite(ImageEnhance.Brightness(rock_col).enhance(0.55), rock_col, cracks.point(lambda v: v * 0.6))
+
+    # Water: deeper (darker) away from the shore, light ripples
+    depth = water.filter(ImageFilter.GaussianBlur(18))
+    w_t = _fmath(lambda a: 255 - a['d'] * 0.85 + (a['f'] - 128) * 0.25, d=depth, f=fine_n).convert('L')
+    water_col = gradient(biome_cfg['liquid'], biome_cfg['liquid_shallow'], biome_cfg['liquid_shallow'], w_t)
+
+    # Scattered bushes and stones on open ground (with a small shadow each)
+    open_ground = ImageChops.invert(ImageChops.lighter(rock, water).filter(ImageFilter.MaxFilter(15)))
+    bush_m = Image.new('L', (W, H), 0)
+    stone_m = Image.new('L', (W, H), 0)
+    bd, sd = ImageDraw.Draw(bush_m), ImageDraw.Draw(stone_m)
+    for _ in range(width * height // 3):
+        cx, cy = rng.randrange(W), rng.randrange(H)
+        if rng.random() < 0.7:
+            for _ in range(rng.randint(2, 5)):   # a bush is a few overlapping blobs
+                r = rng.randint(3, 7)
+                x, y = cx + rng.randint(-7, 7), cy + rng.randint(-7, 7)
+                bd.ellipse([x - r, y - r, x + r, y + r], fill=255)
+        else:
+            r = rng.randint(2, 4)
+            sd.ellipse([cx - r, cy - r * 0.8, cx + r, cy + r * 0.8], fill=255)
+    bush_m = ImageChops.multiply(bush_m.filter(ImageFilter.GaussianBlur(1)), open_ground)
+    stone_m = ImageChops.multiply(stone_m.filter(ImageFilter.GaussianBlur(0.7)), open_ground)
+    props_shadow = ImageChops.subtract(_shift(ImageChops.lighter(bush_m, stone_m), 4, 5),
+                                       ImageChops.lighter(bush_m, stone_m)).filter(ImageFilter.GaussianBlur(2))
+    ground = Image.composite(ImageEnhance.Brightness(ground).enhance(0.6), ground, props_shadow.point(lambda v: int(v * 0.45)))
+    bush_col = ImageEnhance.Brightness(ImageEnhance.Color(ground).enhance(1.25)).enhance(0.8)
+    bush_col = ImageChops.overlay(bush_col, Image.merge('RGB', [_noise_image(W, H, 3, rng)] * 3))
+    ground = Image.composite(bush_col, ground, bush_m)
+    stone_col = Image.composite(Image.new('RGB', (W, H), biome_cfg['blocked_high']),
+                                Image.new('RGB', (W, H), biome_cfg['blocked_mid']), fine_n)
+    ground = Image.composite(stone_col, ground, stone_m)
+
+    img = Image.composite(rock_col, ground, rock)
+    shore = ImageChops.subtract(water.filter(ImageFilter.MaxFilter(11)), water).filter(ImageFilter.GaussianBlur(3))
+    img = Image.composite(Image.new('RGB', (W, H), biome_cfg['sand']), img, shore.point(lambda v: int(v * 0.75)))
+    img = Image.composite(water_col, img, water)
+
+    # Relief: rock plateaus stand high, water sits low; light from the north-west
+    plateau = rock.filter(ImageFilter.GaussianBlur(14))
+    relief = _fmath(
+        lambda a: 80 + a['p'] * 0.75 - a['w'] * 0.12 + (a['m'] - 128) * 0.08 + (a['f'] - 128) * a['r'] / 255 * 0.12,
+        p=plateau, r=rock, w=water.filter(ImageFilter.GaussianBlur(4)), m=mid_n, f=rock_n).convert('L')
+    # Pillow applies the kernel flipped: these weights light slopes facing the north-west
+    k = ImageFilter.Kernel((5, 5), [
+        0, 0, 1, 2, 2,
+        0, 0, 1, 2, 2,
+        -1, -1, 0, 1, 1,
+        -2, -2, -1, 0, 0,
+        -2, -2, -1, 0, 0], scale=4, offset=128)
+    shade = relief.filter(k).filter(ImageFilter.GaussianBlur(1))
+    shade = ImageEnhance.Contrast(shade).enhance(2.2)
+    # Full shading on the rock, a softer version on the ground around it
+    soft = Image.blend(shade, Image.new('L', shade.size, 128), 0.55)
+    shade = Image.composite(shade, soft, rock.filter(ImageFilter.MaxFilter(5)))
+    img = ImageChops.overlay(img, Image.merge('RGB', [shade] * 3))
+
+    # Cast shadow of the cliffs onto the ground to the south-east, and a dark foot
+    cast = ImageChops.subtract(_shift(rock, 22, 26), rock).filter(ImageFilter.GaussianBlur(6))
+    foot = ImageChops.subtract(rock.filter(ImageFilter.MaxFilter(9)), rock).filter(ImageFilter.GaussianBlur(4))
+    dark = ImageChops.lighter(cast.point(lambda v: int(v * 0.75)), foot.point(lambda v: int(v * 0.4)))
+    img = ImageChops.overlay(img, Image.merge('RGB', [grain] * 3))
+    img = Image.composite(ImageEnhance.Brightness(img).enhance(0.4), img, dark)
+    img = ImageEnhance.Color(img).enhance(0.9)
+    return ImageEnhance.Contrast(img).enhance(1.05)
+
+
 def render_terrain_surface(width, height, biome, ground_grid, turret_grid, elev, cutoff, seed,
                            p_spawn=(0, 0), e_spawn=(0, 0)):
     """Paint the terrain texture for a passability grid.
@@ -339,91 +489,12 @@ def render_terrain_surface(width, height, biome, ground_grid, turret_grid, elev,
     biome_cfg = BIOMES.get(biome, BIOMES['temperate'])
 
     if HAS_PIL:
-        # Smooth high-res elevation map for organic transitions & hillshading
-        elev_im = Image.new('L', (width, height))
-        elev_pixels = [max(0, min(255, int(elev[y][x] * 255))) for y in range(height) for x in range(width)]
-        elev_im.putdata(elev_pixels)
-        elev_large = elev_im.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
-        elev_large = elev_large.filter(ImageFilter.GaussianBlur(radius=10))
-
-        # 3D Directional Hillshade (NW Sun from top-left)
-        kernel_nw = ImageFilter.Kernel((3, 3), [-3, -2, 0, -2, 1, 2, 0, 2, 3], scale=1, offset=128)
-        shade = elev_large.filter(kernel_nw)
-        shade = ImageEnhance.Contrast(shade).enhance(2.4)
-
-        # Build smooth color map at 4x tile resolution (e.g. 256x256) then bicubic upsample -> zero blocky squares
-        sub = 4
-        sw, sh = width * sub, height * sub
-        # Blur ground mask slightly for organic coastal/cliff transitions
-        obs_im = Image.new('L', (width, height))
-        obs_im.putdata([255 if ground_grid[y][x] != 0 else 0 for y in range(height) for x in range(width)])
-        obs_smooth = obs_im.resize((sw, sh), resample=Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(radius=1.5))
-        obs_data = list(obs_smooth.getdata())
-
-        elev_sub = elev_im.resize((sw, sh), resample=Image.Resampling.BICUBIC)
-        elev_sub_data = list(elev_sub.getdata())
-
-        # Extra organic variation noise at sub-resolution
-        var_noise = ProceduralNoise(sw, sh, seed + 777).generate_octave_grid(octaves=3, persistence=0.5)
-
-        surf_sub = Image.new('RGB', (sw, sh))
-        sub_pixels = []
-        for sy in range(sh):
-            vn_row = var_noise[sy]
-            for sx in range(sw):
-                idx = sy * sw + sx
-                e = elev_sub_data[idx] / 255.0
-                obs_w = obs_data[idx] / 255.0
-                vn = vn_row[sx]
-
-                # Passable natural terrain color with organic variation
-                t_pass = min(1.0, max(0.0, (e / max(0.001, cutoff)) * 0.7 + vn * 0.3))
-                if t_pass < 0.5:
-                    pass_col = lerp_color(biome_cfg['passable_low'], biome_cfg['passable_mid'], t_pass * 2.0)
-                else:
-                    pass_col = lerp_color(biome_cfg['passable_mid'], biome_cfg['passable_high'], (t_pass - 0.5) * 2.0)
-
-                if obs_w > 0.02:
-                    if e < cutoff:
-                        # Water / liquid with shallow shoreline gradient
-                        liq_t = min(1.0, max(0.0, e / max(0.001, cutoff)))
-                        obs_col = lerp_color(biome_cfg['liquid'], biome_cfg['liquid_shallow'], liq_t)
-                    else:
-                        # Stratified rock / mountain cliff
-                        rock_t = min(1.0, max(0.0, ((e - cutoff) / max(0.001, 1.0 - cutoff)) * 0.75 + vn * 0.25))
-                        if rock_t < 0.5:
-                            obs_col = lerp_color(biome_cfg['blocked_low'], biome_cfg['blocked_mid'], rock_t * 2.0)
-                        else:
-                            obs_col = lerp_color(biome_cfg['blocked_mid'], biome_cfg['blocked_high'], (rock_t - 0.5) * 2.0)
-                    col = lerp_color(pass_col, obs_col, obs_w)
-                else:
-                    col = pass_col
-
-                sub_pixels.append(col)
-
-        surf_sub.putdata(sub_pixels)
-        surf_im = surf_sub.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
-
-        # Blend directional 3D hillshade
-        surf_shaded = Image.blend(surf_im, shade.convert('RGB'), alpha=0.32)
-
-        # Tiled fine micro-grit noise (fast 256x256 tile repeated across map for authentic RTS ground grain)
-        rng_grit = random.Random(seed)
-        tile_g = Image.new('L', (256, 256))
-        tile_g.putdata([int(128 + rng_grit.randint(-20, 20)) for _ in range(256 * 256)])
-        grit_im = Image.new('L', (img_w, img_h))
-        for gy in range(0, img_h, 256):
-            for gx in range(0, img_w, 256):
-                grit_im.paste(tile_g, (gx, gy))
-        surf_final = Image.blend(surf_shaded, grit_im.convert('RGB'), alpha=0.09)
-
-        # Subtle contrast & natural vibrancy
-        surf_final = ImageEnhance.Color(surf_final).enhance(1.15)
-        surf_final = ImageEnhance.Contrast(surf_final).enhance(1.12)
+        surf_final = _paint_surface_pil(width, height, biome_cfg, ground_grid, elev, cutoff, seed)
 
         # Save primary SRF (full resolution)
         buf = io.BytesIO()
-        surf_final.save(buf, format='JPEG', quality=88)
+        # 4:4:4 like the original .srf files
+        surf_final.save(buf, format='JPEG', quality=90, subsampling=0)
         jpg_bytes = buf.getvalue()
         srf_bytes = sow_toolkit.jpg_to_srf(jpg_bytes)
 
@@ -431,7 +502,7 @@ def render_terrain_surface(width, height, biome, ground_grid, turret_grid, elev,
         mini_w, mini_h = img_w // 2, img_h // 2
         mini_im = surf_final.resize((mini_w, mini_h), resample=Image.Resampling.BILINEAR)
         mini_buf = io.BytesIO()
-        mini_im.save(mini_buf, format='JPEG', quality=85)
+        mini_im.save(mini_buf, format='JPEG', quality=88, subsampling=0)
         srfa_bytes = sow_toolkit.jpg_to_srf(mini_buf.getvalue())
 
         # Thumbnail for UI preview

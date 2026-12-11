@@ -539,6 +539,58 @@ def jpg_to_srf(jpg_bytes: bytes) -> bytes:
     idx = locate_jpeg_sos(jpg_bytes)
     return SRF_HEADER + jpg_bytes[idx:]
 
+
+# ==============================================================================
+# Mission briefing texts (Data/Language/lang*.txt)
+# ==============================================================================
+# The language files are UTF-8 (with BOM) lists of strings separated by '@'.
+# For campaign mission n (1..22) the briefing screen uses these entries (checked
+# against the contents of M01, M02 and M09). Entries 32..53 ("OBLAST : xx
+# OBTÍŽNOST : y z 10") are in a different order and are not edited.
+BRIEFING_FIELDS = {
+    "territory": 54,   # "Souřadnice: X8A   Území: Kanada" (the mission's name line)
+    "text": 76,        # briefing text
+    "objective": 98,   # "Cíl mise: ..."
+}
+BRIEFING_MISSIONS = 22
+# Order of lang.dat's language index (as listed in the options menu)
+LANGUAGE_FILES = ["langEN.txt", "langSK.txt", "langCZ.txt", "langPL.txt",
+                  "langHU.txt", "langRU.txt", "langCS.txt", "langCT.txt"]
+
+
+def _lang_entries(lang_bytes: bytes):
+    bom = lang_bytes.startswith(b"\xef\xbb\xbf")
+    return bom, (lang_bytes[3:] if bom else lang_bytes).split(b"@")
+
+
+def read_briefing(lang_bytes: bytes, mission: int) -> Dict[str, str]:
+    _, parts = _lang_entries(lang_bytes)
+    out = {}
+    for key, base in BRIEFING_FIELDS.items():
+        idx = base + mission
+        out[key] = parts[idx].decode("utf-8", "replace") if idx < len(parts) else ""
+    return out
+
+
+def patch_briefing(lang_bytes: bytes, mission: int, fields: Dict[str, str]) -> bytes:
+    """Replace the briefing entries of one mission; every other byte is kept."""
+    if not 1 <= mission <= BRIEFING_MISSIONS:
+        raise ValueError(f"Mission {mission} has no briefing entries (1..{BRIEFING_MISSIONS})")
+    bom, parts = _lang_entries(lang_bytes)
+    for key, base in BRIEFING_FIELDS.items():
+        if key in fields and fields[key] is not None:
+            text = str(fields[key]).replace("@", " ").replace("\r", " ").replace("\n", " ").strip()
+            parts[base + mission] = text.encode("utf-8")
+    return (b"\xef\xbb\xbf" if bom else b"") + b"@".join(parts)
+
+def copy_briefing(dst_bytes: bytes, src_bytes: bytes, src_mission: int, dst_mission: int) -> bytes:
+    """Copy one mission's briefing entries byte-for-byte (e.g. back from a *.orig)."""
+    bom, dst = _lang_entries(dst_bytes)
+    _, src = _lang_entries(src_bytes)
+    for base in BRIEFING_FIELDS.values():
+        dst[base + dst_mission] = src[base + src_mission]
+    return (b"\xef\xbb\xbf" if bom else b"") + b"@".join(dst)
+
 # ==============================================================================
 # High-Level CLI Actions
 # ==============================================================================

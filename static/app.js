@@ -272,7 +272,12 @@ const I18N = {
 
     rulesTimeLimit: "⏳ Časový limit mise",
     labelTimeLimitEnabled: "Aktivovat časový limit",
-    labelTimeLimitSeconds: "Čas (v sekundách)",
+    labelTimeLimitSeconds: "Čas (v minutách)",
+    rulesBriefing: "📜 Briefing mise",
+    briefingHint: "Texty, které hra ukáže před misí. U vlastní mapy se zapíšou do hry až při aktivaci sady map, u mise kampaně hned při uložení (se zálohou). Video briefingu zůstává původní.",
+    labelBriefingTerritory: "Název (řádek „Souřadnice / Území“)",
+    labelBriefingText: "Text briefingu",
+    labelBriefingObjective: "Cíl mise",
     labelTimeLimitType: "Výsledek po vypršení",
     limitVictory: "Vítězství (Victory)",
     limitFail: "Prohra (Defeat)",
@@ -542,7 +547,12 @@ const I18N = {
 
     rulesTimeLimit: "⏳ Mission Time Limit",
     labelTimeLimitEnabled: "Enable Time Limit",
-    labelTimeLimitSeconds: "Time (in seconds)",
+    labelTimeLimitSeconds: "Time (in minutes)",
+    rulesBriefing: "📜 Mission briefing",
+    briefingHint: "Texts the game shows before the mission. For a custom map they are written into the game when the map set is activated, for a campaign mission when it is saved (with a backup). The briefing video stays the original one.",
+    labelBriefingTerritory: "Name (\"Coordinate / Battle ground\" line)",
+    labelBriefingText: "Briefing text",
+    labelBriefingObjective: "Objective",
     labelTimeLimitType: "Outcome on Expiry",
     limitVictory: "Victory",
     limitFail: "Defeat",
@@ -1327,6 +1337,11 @@ class LevelEditor {
     document.getElementById("timeLimitEnabled").checked = !!tl.enabled;
     document.getElementById("timeLimitSeconds").value = tl.seconds ?? 0;
     document.getElementById("timeLimitType").value = tl.type ?? "victory";
+
+    const br = this.levelData.briefing || {};
+    document.getElementById("briefingTerritory").value = br.territory ?? "";
+    document.getElementById("briefingText").value = br.text ?? "";
+    document.getElementById("briefingObjective").value = br.objective ?? "";
   }
 
   syncUIToRules() {
@@ -1393,6 +1408,17 @@ class LevelEditor {
       seconds: parseInt(document.getElementById("timeLimitSeconds").value) || 0,
       type: document.getElementById("timeLimitType").value
     };
+
+    const briefing = {
+      territory: document.getElementById("briefingTerritory").value.trim(),
+      text: document.getElementById("briefingText").value.trim(),
+      objective: document.getElementById("briefingObjective").value.trim()
+    };
+    if (briefing.territory || briefing.text || briefing.objective) {
+      this.levelData.briefing = briefing;
+    } else {
+      delete this.levelData.briefing;
+    }
   }
 
   // ============================================================================

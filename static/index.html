@@ -420,8 +420,8 @@
             <label class="checkbox-row"><input type="checkbox" id="timeLimitEnabled"> <span data-i18n="labelTimeLimitEnabled">Aktivovat časový limit</span></label>
             <div class="grid-2 mt-2">
               <div class="form-group">
-                <label data-i18n="labelTimeLimitSeconds">Čas (v sekundách)</label>
-                <input type="number" id="timeLimitSeconds" min="0" step="30">
+                <label data-i18n="labelTimeLimitSeconds">Čas (v minutách)</label>
+                <input type="number" id="timeLimitSeconds" min="0" step="5">
               </div>
               <div class="form-group">
                 <label data-i18n="labelTimeLimitType">Výsledek po vypršení</label>
@@ -431,6 +431,25 @@
                   <option value="reinforcement" data-i18n="limitReinforcement">Příchod posil (Reinforcements)</option>
                 </select>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" data-i18n="rulesBriefing">📜 Briefing mise</div>
+          <div class="card-body">
+            <p class="text-muted small" data-i18n="briefingHint">Texty, které hra ukáže před misí. U vlastní mapy se zapíšou do hry až při aktivaci sady map, u mise kampaně hned při uložení (se zálohou). Video briefingu zůstává původní.</p>
+            <div class="form-group">
+              <label data-i18n="labelBriefingTerritory">Název (řádek „Souřadnice / Území“)</label>
+              <input type="text" id="briefingTerritory">
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelBriefingText">Text briefingu</label>
+              <textarea id="briefingText" rows="6"></textarea>
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelBriefingObjective">Cíl mise</label>
+              <textarea id="briefingObjective" rows="2"></textarea>
             </div>
           </div>
         </div>
