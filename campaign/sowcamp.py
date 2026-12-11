@@ -396,7 +396,8 @@ class Mission:
         ehq = self.enemy_hqs[0] if self.enemy_hqs else (W - 8, 4)
         srf, srfa, _ = TG.render_terrain_surface(W, H, self.biome, ground, turret, elev, CUTOFF, self.seed,
                                                  self.player_hq, ehq)
-        tiles = [(ground[y][x], 0, turret[y][x]) for y in range(H) for x in range(W)]
+        # Fords and bridges are only drawn differently: turrets may be built on all land
+        tiles = [(ground[y][x], 0, NO_TURRET if ground[y][x] else 0) for y in range(H) for x in range(W)]
         vx, vy = self.view or (max(0, (self.player_hq[0] - 12) * 32), max(0, (self.player_hq[1] - 10) * 32))
         map_bytes = T.serialize_map(W, H, vx, vy, tiles)
 

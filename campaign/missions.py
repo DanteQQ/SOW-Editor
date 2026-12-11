@@ -54,10 +54,10 @@ def m01():
     m.bld("LIGHT_FACTORY", "enemy", 46, 12, level=2, production=["L_ARMOR", "L_FLAME", "L_ARTI"])
     m.bld("LIGHT_FACTORY", "enemy", 52, 20, production=["L_ARMOR", "L_ARMOR"])
     m.bld("MINE", "enemy", 58, 13)
-    m.turrets("enemy", 54, 8, {"def": 6}, 4, 9, toward=(30, 30))
+    m.turrets("enemy", 54, 8, {"def": 5}, 4, 9, toward=(30, 30))
     m.turrets("enemy", 54, 8, {"aa": 2}, 2, 5)
     m.squad("enemy", 44, 18, ["L_ARMOR", "L_ARMOR", "L_ARMOR", "L_FLAME", "L_ARTI"])
-    m.squad("enemy", 46, 40, ["L_ARMOR", "L_ARMOR", "L_FLAME"])         # forward patrol by the south ford
+    m.squad("enemy", 46, 40, ["L_ARMOR", "L_ARMOR"])                    # forward patrol by the south ford
     m.turrets("enemy", 33, 20, {"def": 2}, 3, 5, toward=(20, 30))      # guard post at the north crossing
     m.turrets("enemy", 45, 46, {"def": 2}, 3, 5, toward=(30, 50))      # and at the south one
 
@@ -66,7 +66,7 @@ def m01():
 
     m.outcrops(0.66)
     m.border()
-    m.rules.update(credits=(1200, 2500), air_player={}, turrets_player=("def",),
+    m.rules.update(credits=(1400, 1800), air_player={}, turrets_player=("def",),
                    turrets_enemy=("def", "aa"), disk_enemy=(8, True))
     m.briefing = brief("K1A", "Předmostí",
         """Vítejte ve velení. Nepřítel obsadil malé předmostí na severovýchodě a staví tam
