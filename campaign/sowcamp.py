@@ -277,11 +277,91 @@ class Mission:
                                            f"{o['type']}@{o['x']},{o['y']}")
                     taken[(x, y)] = i
 
+    def _protected(self):
+        prot = set()
+        for b in self.buildings:
+            bw, bh = T.get_building_footprint(b["type_id"])
+            pad = 0 if bw == 1 else 1
+            for y in range(b["y"] - pad, b["y"] + bh + pad):
+                for x in range(b["x"] - pad, b["x"] + bw + pad):
+                    prot.add((x, y))
+        for u in self.units:
+            prot.add((u["x"] // 32, u["y"] // 32))
+        return prot
+
+    def _tidy(self, rounds=60):
+        """No passage and no obstacle thinner than 2 tiles: every land tile lies in a
+        2x2 block of land, every blocked tile in a 2x2 block of blocked tiles (the map
+        edge counts as blocked), and no two land blocks touch only at a corner."""
+        prot = self._protected()
+        W, H = self.W, self.H
+
+        def land(x, y):
+            return 0 <= x < W and 0 <= y < H and self.kind[y][x] == LAND
+
+        def windows(x, y):
+            return [(x - dx, y - dy) for dx in (0, 1) for dy in (0, 1)]
+
+        def cells_of(wx, wy):
+            return [(wx, wy), (wx + 1, wy), (wx, wy + 1), (wx + 1, wy + 1)]
+
+        def block_kind(x, y):
+            n = [self.kind[yy][xx] for xx, yy in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+                 if 0 <= xx < W and 0 <= yy < H and self.kind[yy][xx] != LAND]
+            return WATER if n.count(WATER) > n.count(ROCK) else ROCK
+
+        for _ in range(rounds):
+            changed = 0
+            # 1. land tiles that are not part of a 2x2 land block
+            for x, y in self.cells():
+                if land(x, y) and (x, y) not in prot and not any(
+                        all(land(cx, cy) for cx, cy in cells_of(wx, wy)) for wx, wy in windows(x, y)):
+                    self.kind[y][x] = block_kind(x, y)
+                    changed += 1
+            # 2. land touching only diagonally
+            for wy in range(-1, H):
+                for wx in range(-1, W):
+                    a, b, c, d = (land(cx, cy) for cx, cy in cells_of(wx, wy))
+                    if (a and d and not b and not c) or (b and c and not a and not d):
+                        pts = [(wx, wy), (wx + 1, wy + 1)] if a else [(wx + 1, wy), (wx, wy + 1)]
+                        for px, py in pts:
+                            if (px, py) not in prot:
+                                self.kind[py][px] = block_kind(px, py)
+                                changed += 1
+                                break
+            # 3. obstacles thinner than 2x2: widen them (never opens a way through)
+            for x, y in self.cells():
+                if land(x, y):
+                    continue
+                opts = []
+                for wx, wy in windows(x, y):
+                    cl = [(cx, cy) for cx, cy in cells_of(wx, wy) if land(cx, cy)]
+                    if not cl:
+                        opts = None
+                        break
+                    if not any(c in prot for c in cl):
+                        opts.append(cl)
+                if opts is None:
+                    continue
+                if opts:
+                    k = self.kind[y][x]
+                    for cx, cy in min(opts, key=len):
+                        self.kind[cy][cx] = k
+                else:
+                    # next to a building the obstacle cannot grow: drop it and keep it land
+                    self.kind[y][x] = LAND
+                    prot.add((x, y))
+                changed += 1
+            if not changed:
+                return
+        raise MissionError(f"{self.name}: terrain did not settle into 2x2 shapes")
+
     def finish(self, mission_number=1):
         if not self.player_hq:
             raise MissionError(f"{self.name}: no player HQ")
         self._check_overlaps()
         self._clear_footprints()
+        self._tidy()
         start = (self.player_hq[0] + 2, self.player_hq[1] + 4)
         if self.kind[start[1]][start[0]] != LAND:
             start = (self.player_hq[0] - 1, self.player_hq[1] + 2)
@@ -299,6 +379,7 @@ class Mission:
             if self.kind[y][x] == LAND and (x, y) not in reach and (x, y) not in air_reach:
                 self.kind[y][x] = ROCK
         self._clear_footprints()
+        self._tidy()
 
         W, H = self.W, self.H
         ground = [[0 if self.kind[y][x] == LAND else BLOCK for x in range(W)] for y in range(H)]
