@@ -51,25 +51,29 @@ def m01():
     m.turrets("player", 10, 52, {"def": 2}, 3, 6, toward=(30, 30))
 
     m.hq("enemy", 53, 6)
-    m.bld("LIGHT_FACTORY", "enemy", 46, 12, production=["L_ARMOR"])
-    m.bld("MINE", "enemy", 56, 14)
-    m.turrets("enemy", 54, 8, {"def": 4}, 4, 8, toward=(30, 30))
-    m.turrets("enemy", 54, 8, {"aa": 1}, 2, 5)
-    m.squad("enemy", 44, 18, ["L_ARMOR", "L_ARMOR", "L_FLAME"])
-    m.turrets("enemy", 33, 20, {"def": 1}, 3, 5, toward=(20, 30))      # guard post at the north crossing
+    m.bld("LIGHT_FACTORY", "enemy", 46, 12, level=2, production=["L_ARMOR", "L_FLAME", "L_ARTI"])
+    m.bld("LIGHT_FACTORY", "enemy", 52, 20, production=["L_ARMOR", "L_ARMOR"])
+    m.bld("MINE", "enemy", 58, 13)
+    m.turrets("enemy", 54, 8, {"def": 6}, 4, 9, toward=(30, 30))
+    m.turrets("enemy", 54, 8, {"aa": 2}, 2, 5)
+    m.squad("enemy", 44, 18, ["L_ARMOR", "L_ARMOR", "L_ARMOR", "L_FLAME", "L_ARTI"])
+    m.squad("enemy", 46, 40, ["L_ARMOR", "L_ARMOR", "L_FLAME"])         # forward patrol by the south ford
+    m.turrets("enemy", 33, 20, {"def": 2}, 3, 5, toward=(20, 30))      # guard post at the north crossing
+    m.turrets("enemy", 45, 46, {"def": 2}, 3, 5, toward=(30, 50))      # and at the south one
 
     m.bld("MINE", "neutral", 22, 36, production=["GOLD_1", "GOLD_2"])
     m.bld("MINE", "neutral", 8, 30, production=["GOLD_1", "GOLD_2"])
 
     m.outcrops(0.66)
     m.border()
-    m.rules.update(credits=(1500, 300), air_player={}, turrets_player=("def",),
-                   turrets_enemy=("def", "aa"), disk_enemy=(6, False))
+    m.rules.update(credits=(1200, 2500), air_player={}, turrets_player=("def",),
+                   turrets_enemy=("def", "aa"), disk_enemy=(8, True))
     m.briefing = brief("K1A", "Předmostí",
         """Vítejte ve velení. Nepřítel obsadil malé předmostí na severovýchodě a staví tam
-        továrnu. Potok mezi námi lze přejít dvěma brody, severní hlídá jedna věž.
+        továrnu. Potok mezi námi lze přejít dvěma brody a oba hlídají věže.
         Obsaďte oba opuštěné doly svým PVT diskem, vyrobte pár tanků
-        a dělostřelectva a předmostí zničte dřív, než nepřítel posílí.""",
+        a dělostřelectva a předmostí zničte dřív, než nepřítel posílí. Nepřítel má dvě továrny
+        a brzy zaútočí sám, postavte si u základny obranu.""",
         "Zničte nepřátelské velitelství.")
     return m
 
