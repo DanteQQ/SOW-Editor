@@ -15,6 +15,7 @@ import webbrowser
 import time
 import threading
 import base64
+import struct
 import re
 from typing import Any
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -131,6 +132,24 @@ def write_map_tile_flags(map_path: str, tile_flags_hex: str, default_w: int, def
     elif len(tiles) == default_w * default_h:
         with open(map_path, "wb") as f:
             f.write(sow_toolkit.serialize_map(default_w, default_h, 1000, 1000, tiles))
+
+# Every file of a level that the editor may overwrite (and back up as *.orig)
+LEVEL_FILE_EXTS = [".edt", ".map", ".srf", ".til", ".tmi", ".srfa"]
+
+
+def make_blank_tmi(map_path):
+    """Empty tile overlay (.tmi) for the map's size: u16 width, u16 height, then
+    one zero u16 per tile. Returns None if the .map can't be read."""
+    if not map_path or not os.path.exists(map_path):
+        return None
+    try:
+        with open(map_path, "rb") as f:
+            header = f.read(21)
+        w, h = struct.unpack("<II", header[13:21])
+        return struct.pack("<HH", w, h) + b"\x00" * (w * h * 2)
+    except Exception:
+        return None
+
 
 def get_game_cfg(game_id: str):
     for g in GAMES_CONFIG:
@@ -644,11 +663,14 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                             if os.path.exists(cached_src):
                                 shutil.copyfile(cached_src, os.path.join(CACHE_DIR, f"custom_{clean_name.upper()}.jpg"))
                             break
-                    for d in search_dirs:
-                        sa_f = find_file_case_insensitive(d, f"{src_clean}.srfa")
-                        if sa_f and os.path.exists(sa_f):
-                            shutil.copyfile(sa_f, os.path.join(CUSTOM_DIR, f"{clean_name}.srfa"))
-                            break
+                    # .til/.tmi hold the tile overlays drawn over the .srf. Without them the
+                    # map would later pick up the overlays of whatever campaign slot it lands in.
+                    for ext in (".srfa", ".til", ".tmi"):
+                        for d in search_dirs:
+                            sa_f = find_file_case_insensitive(d, f"{src_clean}{ext}")
+                            if sa_f and os.path.exists(sa_f):
+                                shutil.copyfile(sa_f, os.path.join(CUSTOM_DIR, f"{clean_name}{ext}"))
+                                break
 
                 # Override MAP tile_flags if modified in Zone Painter
                 if payload.get("tile_flags_hex"):
@@ -727,7 +749,7 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     # If slot retains default/original map
                     if src_name == slot_name:
                         # Restore original if this slot was previously replaced
-                        for ext in [".edt", ".map", ".srf", ".til", ".tmi", ".srfa"]:
+                        for ext in LEVEL_FILE_EXTS:
                             target_file = find_file_case_insensitive(levels_dir, f"{slot_name}{ext}")
                             if target_file:
                                 orig_bak = f"{target_file}.orig"
@@ -749,9 +771,23 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                         base_cfg = get_game_cfg("base")
                         src_dir = base_cfg["levels_path"]
 
-                    for ext in [".edt", ".map", ".srf", ".til", ".tmi", ".srfa"]:
+                    for ext in LEVEL_FILE_EXTS:
                         src_file = find_file_case_insensitive(src_dir, f"{clean_src}{ext}")
-                        if src_file and os.path.exists(src_file):
+                        blank_tmi = None
+                        if ext == ".tmi" and not src_file:
+                            # Older custom maps have no .tmi: write an empty overlay of the
+                            # right size instead of keeping the slot's original one, which
+                            # would draw the old mission's tiles over the new terrain.
+                            blank_tmi = make_blank_tmi(find_file_case_insensitive(src_dir, f"{clean_src}.map"))
+                        if blank_tmi is not None:
+                            target_file = find_file_case_insensitive(levels_dir, f"{slot_name}.tmi") or os.path.join(levels_dir, f"{slot_name}.tmi")
+                            orig_bak = f"{os.path.splitext(target_file)[0]}.tmi.orig"
+                            if os.path.exists(target_file) and not os.path.exists(orig_bak):
+                                shutil.copyfile(target_file, orig_bak)
+                            with open(target_file, "wb") as f:
+                                f.write(blank_tmi)
+                            installed_count += 1
+                        elif src_file and os.path.exists(src_file):
                             target_file = find_file_case_insensitive(levels_dir, f"{slot_name}{ext}")
                             if not target_file:
                                 target_file = os.path.join(levels_dir, f"{slot_name}{ext}")
@@ -763,6 +799,13 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                                 shutil.copyfile(target_file, orig_bak)
 
                             shutil.copyfile(src_file, target_file)
+                            slot_num = re.fullmatch(r"[Mm](\d+)", slot_name)
+                            if ext == ".edt" and slot_num:
+                                # Every campaign .edt carries its own slot number at 0x04
+                                with open(target_file, "rb") as f:
+                                    edt_bytes = f.read()
+                                with open(target_file, "wb") as f:
+                                    f.write(sow_toolkit.set_edt_mission_number(edt_bytes, int(slot_num.group(1))))
                             installed_count += 1
 
                 # Invalidate cache for target game
@@ -824,7 +867,8 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
             base_target = os.path.splitext(target_edt)[0]
             
             restored = []
-            for ext in [".edt", ".map", ".srf"]:
+            # Terrain generation also rewrites .srfa and .tmi, so restore those too
+            for ext in LEVEL_FILE_EXTS:
                 target_file = find_file_case_insensitive(levels_dir, f"{name}{ext}")
                 if not target_file:
                     target_file = f"{base_target}{ext}"

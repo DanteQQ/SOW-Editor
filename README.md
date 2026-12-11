@@ -80,7 +80,7 @@ python sow_toolkit.py unlock ..\Savegame [--warmonger]
 
 State of War ukládá každou misi `Mxx` do několika souborů v `Data/Levels`:
 
-- `Mxx.edt`: hlavička s penězi, limity letectva a povolenými věžemi a pak seznam entit (typ, pozice, strana).
+- `Mxx.edt`: hlavička (verze formátu na 0x00, číslo mise na 0x04, peníze, limity letectva, povolené věže) a pak seznam entit (typ, pozice, strana). U budov je `health` procento a `max_health` body výdrže.
 - `Mxx.map`: mřížka dlaždic s příznaky průchodnosti pro zem, vzduch a věže.
 - `Mxx.srf`: obrázek terénu, v podstatě JPEG s vlastní hlavičkou.
 - `.til`, `.tmi`, `.srfa`: další data terénu, editor je kopíruje při přesouvání map mezi sloty.

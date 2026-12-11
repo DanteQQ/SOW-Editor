@@ -105,6 +105,16 @@ const UNIT_LEVEL_FAMILIES = {
 // Buildings with selectable start level & max level upgrades (HQ & Factories only)
 const BUILDINGS_WITH_LEVELS = new Set([100, 101, 102, 103, 108]);
 const UNIT_FACTORIES = new Set([101, 102, 103, 108]);
+// Values the original missions use (see sow_toolkit.BUILDING_FULL_HP and
+// DEFAULT_BUILDING_PRODUCTION): "health" is a percentage, "max_health" the hit points.
+const TURRET_FULL_HP = { 25: 900, 26: 1250, 27: 1540, 28: 2100, 29: 2600 };
+const buildingFullHp = (typeId) => TURRET_FULL_HP[typeId] || 13536;
+const BUILDING_DEFAULT_PRODUCTION = {
+  104: ["FIGHTER"],
+  105: ["GOLD_1", "GOLD_2", "GOLD_3"],
+  106: ["RESEARCH_1", "RESEARCH_2"],
+  107: ["POWER_1", "POWER_2"],
+};
 
 const FACTORY_PRODUCIBLE_UNITS = [
   // Battle Tanks
@@ -3410,6 +3420,10 @@ class LevelEditor {
         else if (typeId === 102) defaultProd = ["L_ARMOR", "L_SPEC"];
         else if (typeId === 103) defaultProd = ["L_ARTI", "L_SPEC", "L_FLAME"];
         else if (typeId === 108) defaultProd = ["ACHILLES", "ROGON", "CODIAK"];
+      } else if (BUILDING_DEFAULT_PRODUCTION[typeId]) {
+        // Mines, fans, research stations and radars list their output per level,
+        // exactly like in the original missions.
+        defaultProd = [...BUILDING_DEFAULT_PRODUCTION[typeId]];
       }
 
       const newBuilding = {
@@ -3421,8 +3435,8 @@ class LevelEditor {
         level: startLevel,
         max_level: maxLevel,
         health: 100,
-        max_health: 1000,
-        satellite: isSat,
+        max_health: buildingFullHp(typeId),
+        satellite: isSat || typeId === 100,
         production: defaultProd,
         pvt_upgrade: true,
         upgrades: upgrades
@@ -4329,7 +4343,7 @@ class LevelEditor {
           y: tile.ty,
           level: 1,
           health: 100,
-          max_health: 13000,
+          max_health: buildingFullHp(100),
           satellite: true,
           production: ["L_ARMOR"],
           upgrades: []
@@ -4357,7 +4371,7 @@ class LevelEditor {
               y: tile.ty,
               level: 1,
               health: 100,
-              max_health: 13000,
+              max_health: buildingFullHp(100),
               satellite: true,
               production: [],
               upgrades: []

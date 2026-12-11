@@ -14,8 +14,18 @@ Tyto chyby a bezpečnostní problémy jsou už opravené:
 - **Žádný CORS a kontrola `Origin`**: API už nemůže volat cizí webová stránka otevřená v prohlížeči.
 - **Ochrana proti path traversal**: názvy levelů a slotů musí být obyčejná jména souborů a `/static/` a `/cache/` neservírují nic mimo svou složku.
 - **Limit velikosti požadavku** je 32 MB.
+- **Uložení mise už nemění data, která uživatel neupravil**: načtení a uložení `.edt` bez úprav dřív u 7 z 22 původních misí (M04, M05, M07, M08, M15, M17, M19) přepsalo vylepšení továren na jednotné hodnoty a u M19 zahodilo čtvrtou vyráběnou jednotku. Teď se seznam vylepšení zapisuje tak, jak je, a ukládá se až 5 jednotek výroby. Ověřeno: všech 23 misí základní hry a 12 misí Warmongeru projde načtením a uložením bajt po bajtu stejně.
+- **Číslo mise v `.edt`**: editor četl a zapisoval „číslo mise“ na offset 0x00, kde je ve skutečnosti verze formátu (4). Číslo mise je u32 na offsetu 0x04. Vygenerované mapy proto měly verzi formátu 1 místo 4. Opraveno čtení i zápis, špatná verze se při uložení sama opraví a při aktivaci sady map se do `.edt` zapíše číslo slotu (stejně jako u všech původních misí).
+- **Výchozí hodnoty budov podle originálu**: generátor terénu a nově položené budovy v editoru používaly `health` 1000 / `max_health` 1000, prázdnou výrobu u dolů, elektráren, laboratoří a radarů a výrobu jednotek u HQ. V originálních misích je `health` procento (100) a `max_health` body výdrže (13536 u velkých budov, u věží 900–2600), doly mají výrobu `GOLD_1..3`, elektrárny `POWER_x`, laboratoře `RESEARCH_x`, radary letadla a HQ nemá výrobu a má nastavený příznak `satellite`. Nové funkce `sow_toolkit.make_building` a `BUILDING_FULL_HP` to sjednocují. Zda prázdná výroba dolů ve hře opravdu znamenala nulový příjem, nebylo ve hře ověřeno.
+- **Obnova ze zálohy vrací i `.srfa`, `.til` a `.tmi`**: generátor terénu přepisuje minimapu (`.srfa`) a překryv dlaždic (`.tmi`), ale tlačítko obnovy vracelo jen `.edt`, `.map` a `.srf`.
+- **Uložení jako vlastní mapa kopíruje i `.til` a `.tmi`**: bez nich si mapa po vložení do slotu kampaně vzala překryv dlaždic z původní mise slotu. Vlastní mapa bez `.tmi` (starší uložení) dostane při aktivaci prázdný překryv správné velikosti.
+- **Vykreslení terénu jde použít samostatně**: `terrain_generator.render_terrain_surface` namaluje `.srf`/`.srfa` pro libovolnou mřížku průchodnosti, takže jde vyrobit ručně navržená mapa (ukázka: mise Tři brody).
 
 ## 1. Zbývající drobnosti
+
+- Vlastní mapa bez `.srfa` nebo `.til` si po aktivaci do slotu ponechá soubory původní mise (minimapa pak neodpovídá terénu). Chybějící `.srfa` by šlo dopočítat z `.srf`.
+- Pole hlavičky `.edt` na offsetu 0x100 má v misích hodnoty 0, 1 a 2 a editor ho nezná (pravděpodobně prostředí nebo hudba). Kontrola překryvů hlásí u M06 a M22 kolize, které jsou v originále, takže půdorysy některých budov asi nejsou přesné.
+- Editor nabízí jen 3 vyráběné jednotky na továrnu, formát a původní mise jich mají až 5 (resp. 4).
 
 - `Spustit_Editor.bat` by měl ověřit minimální verzi Pythonu (3.10) a hlásit ji srozumitelně.
 - Pillow by mohl být povinný (`requirements.txt`). Odpadlo by tím celé volání externích nástrojů přes `subprocess` v `convert_bmp_to_jpg_system`.

@@ -325,6 +325,129 @@ class ProceduralNoise:
                 
         return total
 
+def render_terrain_surface(width, height, biome, ground_grid, turret_grid, elev, cutoff, seed,
+                           p_spawn=(0, 0), e_spawn=(0, 0)):
+    """Paint the terrain texture for a passability grid.
+
+    ground_grid: non-zero = impassable. elev: heights 0..1; an impassable tile
+    below `cutoff` is drawn as water, at or above it as rock. Returns
+    (srf_bytes, srfa_bytes, thumbnail_data_url). Usable for hand-made grids too.
+    """
+    tile_size = 32
+    img_w = width * tile_size
+    img_h = height * tile_size
+    biome_cfg = BIOMES.get(biome, BIOMES['temperate'])
+
+    if HAS_PIL:
+        # Smooth high-res elevation map for organic transitions & hillshading
+        elev_im = Image.new('L', (width, height))
+        elev_pixels = [max(0, min(255, int(elev[y][x] * 255))) for y in range(height) for x in range(width)]
+        elev_im.putdata(elev_pixels)
+        elev_large = elev_im.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
+        elev_large = elev_large.filter(ImageFilter.GaussianBlur(radius=10))
+
+        # 3D Directional Hillshade (NW Sun from top-left)
+        kernel_nw = ImageFilter.Kernel((3, 3), [-3, -2, 0, -2, 1, 2, 0, 2, 3], scale=1, offset=128)
+        shade = elev_large.filter(kernel_nw)
+        shade = ImageEnhance.Contrast(shade).enhance(2.4)
+
+        # Build smooth color map at 4x tile resolution (e.g. 256x256) then bicubic upsample -> zero blocky squares
+        sub = 4
+        sw, sh = width * sub, height * sub
+        # Blur ground mask slightly for organic coastal/cliff transitions
+        obs_im = Image.new('L', (width, height))
+        obs_im.putdata([255 if ground_grid[y][x] != 0 else 0 for y in range(height) for x in range(width)])
+        obs_smooth = obs_im.resize((sw, sh), resample=Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(radius=1.5))
+        obs_data = list(obs_smooth.getdata())
+
+        elev_sub = elev_im.resize((sw, sh), resample=Image.Resampling.BICUBIC)
+        elev_sub_data = list(elev_sub.getdata())
+
+        # Extra organic variation noise at sub-resolution
+        var_noise = ProceduralNoise(sw, sh, seed + 777).generate_octave_grid(octaves=3, persistence=0.5)
+
+        surf_sub = Image.new('RGB', (sw, sh))
+        sub_pixels = []
+        for sy in range(sh):
+            vn_row = var_noise[sy]
+            for sx in range(sw):
+                idx = sy * sw + sx
+                e = elev_sub_data[idx] / 255.0
+                obs_w = obs_data[idx] / 255.0
+                vn = vn_row[sx]
+
+                # Passable natural terrain color with organic variation
+                t_pass = min(1.0, max(0.0, (e / max(0.001, cutoff)) * 0.7 + vn * 0.3))
+                if t_pass < 0.5:
+                    pass_col = lerp_color(biome_cfg['passable_low'], biome_cfg['passable_mid'], t_pass * 2.0)
+                else:
+                    pass_col = lerp_color(biome_cfg['passable_mid'], biome_cfg['passable_high'], (t_pass - 0.5) * 2.0)
+
+                if obs_w > 0.02:
+                    if e < cutoff:
+                        # Water / liquid with shallow shoreline gradient
+                        liq_t = min(1.0, max(0.0, e / max(0.001, cutoff)))
+                        obs_col = lerp_color(biome_cfg['liquid'], biome_cfg['liquid_shallow'], liq_t)
+                    else:
+                        # Stratified rock / mountain cliff
+                        rock_t = min(1.0, max(0.0, ((e - cutoff) / max(0.001, 1.0 - cutoff)) * 0.75 + vn * 0.25))
+                        if rock_t < 0.5:
+                            obs_col = lerp_color(biome_cfg['blocked_low'], biome_cfg['blocked_mid'], rock_t * 2.0)
+                        else:
+                            obs_col = lerp_color(biome_cfg['blocked_mid'], biome_cfg['blocked_high'], (rock_t - 0.5) * 2.0)
+                    col = lerp_color(pass_col, obs_col, obs_w)
+                else:
+                    col = pass_col
+
+                sub_pixels.append(col)
+
+        surf_sub.putdata(sub_pixels)
+        surf_im = surf_sub.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
+
+        # Blend directional 3D hillshade
+        surf_shaded = Image.blend(surf_im, shade.convert('RGB'), alpha=0.32)
+
+        # Tiled fine micro-grit noise (fast 256x256 tile repeated across map for authentic RTS ground grain)
+        rng_grit = random.Random(seed)
+        tile_g = Image.new('L', (256, 256))
+        tile_g.putdata([int(128 + rng_grit.randint(-20, 20)) for _ in range(256 * 256)])
+        grit_im = Image.new('L', (img_w, img_h))
+        for gy in range(0, img_h, 256):
+            for gx in range(0, img_w, 256):
+                grit_im.paste(tile_g, (gx, gy))
+        surf_final = Image.blend(surf_shaded, grit_im.convert('RGB'), alpha=0.09)
+
+        # Subtle contrast & natural vibrancy
+        surf_final = ImageEnhance.Color(surf_final).enhance(1.15)
+        surf_final = ImageEnhance.Contrast(surf_final).enhance(1.12)
+
+        # Save primary SRF (full resolution)
+        buf = io.BytesIO()
+        surf_final.save(buf, format='JPEG', quality=88)
+        jpg_bytes = buf.getvalue()
+        srf_bytes = sow_toolkit.jpg_to_srf(jpg_bytes)
+
+        # Save radar minimap SRFA (half resolution: 1024x1024 or 1536x1280)
+        mini_w, mini_h = img_w // 2, img_h // 2
+        mini_im = surf_final.resize((mini_w, mini_h), resample=Image.Resampling.BILINEAR)
+        mini_buf = io.BytesIO()
+        mini_im.save(mini_buf, format='JPEG', quality=85)
+        srfa_bytes = sow_toolkit.jpg_to_srf(mini_buf.getvalue())
+
+        # Thumbnail for UI preview
+        thumb = surf_final.resize((512, int(512 * height / width)), resample=Image.Resampling.BILINEAR)
+        thumb_buf = io.BytesIO()
+        thumb.save(thumb_buf, format='JPEG', quality=75)
+        thumb_b64 = "data:image/jpeg;base64," + base64.b64encode(thumb_buf.getvalue()).decode('ascii')
+    else:
+        # Fallback when Pillow is not installed: pure Python BMP -> System JPEG converter
+        srf_bytes, srfa_bytes, thumb_b64 = generate_procedural_fallback_srf(
+            width, height, biome, ground_grid, turret_grid, elev, p_spawn, e_spawn
+        )
+
+    return srf_bytes, srfa_bytes, thumb_b64
+
+
 def generate_terrain(
     width: int = 64,
     height: int = 64,
@@ -513,116 +636,8 @@ def generate_terrain(
 
     # 8. Render pure natural visual surface texture (.srf & .srfa)
     tile_size = 32
-    img_w = width * tile_size
-    img_h = height * tile_size
-    biome_cfg = BIOMES.get(biome, BIOMES['temperate'])
-
-    if HAS_PIL:
-        # Smooth high-res elevation map for organic transitions & hillshading
-        elev_im = Image.new('L', (width, height))
-        elev_pixels = [max(0, min(255, int(elev[y][x] * 255))) for y in range(height) for x in range(width)]
-        elev_im.putdata(elev_pixels)
-        elev_large = elev_im.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
-        elev_large = elev_large.filter(ImageFilter.GaussianBlur(radius=10))
-
-        # 3D Directional Hillshade (NW Sun from top-left)
-        kernel_nw = ImageFilter.Kernel((3, 3), [-3, -2, 0, -2, 1, 2, 0, 2, 3], scale=1, offset=128)
-        shade = elev_large.filter(kernel_nw)
-        shade = ImageEnhance.Contrast(shade).enhance(2.4)
-
-        # Build smooth color map at 4x tile resolution (e.g. 256x256) then bicubic upsample -> zero blocky squares
-        sub = 4
-        sw, sh = width * sub, height * sub
-        # Blur ground mask slightly for organic coastal/cliff transitions
-        obs_im = Image.new('L', (width, height))
-        obs_im.putdata([255 if ground_grid[y][x] != 0 else 0 for y in range(height) for x in range(width)])
-        obs_smooth = obs_im.resize((sw, sh), resample=Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(radius=1.5))
-        obs_data = list(obs_smooth.getdata())
-
-        elev_sub = elev_im.resize((sw, sh), resample=Image.Resampling.BICUBIC)
-        elev_sub_data = list(elev_sub.getdata())
-
-        # Extra organic variation noise at sub-resolution
-        var_noise = ProceduralNoise(sw, sh, seed + 777).generate_octave_grid(octaves=3, persistence=0.5)
-
-        surf_sub = Image.new('RGB', (sw, sh))
-        sub_pixels = []
-        for sy in range(sh):
-            vn_row = var_noise[sy]
-            for sx in range(sw):
-                idx = sy * sw + sx
-                e = elev_sub_data[idx] / 255.0
-                obs_w = obs_data[idx] / 255.0
-                vn = vn_row[sx]
-
-                # Passable natural terrain color with organic variation
-                t_pass = min(1.0, max(0.0, (e / max(0.001, cutoff)) * 0.7 + vn * 0.3))
-                if t_pass < 0.5:
-                    pass_col = lerp_color(biome_cfg['passable_low'], biome_cfg['passable_mid'], t_pass * 2.0)
-                else:
-                    pass_col = lerp_color(biome_cfg['passable_mid'], biome_cfg['passable_high'], (t_pass - 0.5) * 2.0)
-
-                if obs_w > 0.02:
-                    if e < cutoff:
-                        # Water / liquid with shallow shoreline gradient
-                        liq_t = min(1.0, max(0.0, e / max(0.001, cutoff)))
-                        obs_col = lerp_color(biome_cfg['liquid'], biome_cfg['liquid_shallow'], liq_t)
-                    else:
-                        # Stratified rock / mountain cliff
-                        rock_t = min(1.0, max(0.0, ((e - cutoff) / max(0.001, 1.0 - cutoff)) * 0.75 + vn * 0.25))
-                        if rock_t < 0.5:
-                            obs_col = lerp_color(biome_cfg['blocked_low'], biome_cfg['blocked_mid'], rock_t * 2.0)
-                        else:
-                            obs_col = lerp_color(biome_cfg['blocked_mid'], biome_cfg['blocked_high'], (rock_t - 0.5) * 2.0)
-                    col = lerp_color(pass_col, obs_col, obs_w)
-                else:
-                    col = pass_col
-
-                sub_pixels.append(col)
-
-        surf_sub.putdata(sub_pixels)
-        surf_im = surf_sub.resize((img_w, img_h), resample=Image.Resampling.BICUBIC)
-
-        # Blend directional 3D hillshade
-        surf_shaded = Image.blend(surf_im, shade.convert('RGB'), alpha=0.32)
-
-        # Tiled fine micro-grit noise (fast 256x256 tile repeated across map for authentic RTS ground grain)
-        rng_grit = random.Random(seed)
-        tile_g = Image.new('L', (256, 256))
-        tile_g.putdata([int(128 + rng_grit.randint(-20, 20)) for _ in range(256 * 256)])
-        grit_im = Image.new('L', (img_w, img_h))
-        for gy in range(0, img_h, 256):
-            for gx in range(0, img_w, 256):
-                grit_im.paste(tile_g, (gx, gy))
-        surf_final = Image.blend(surf_shaded, grit_im.convert('RGB'), alpha=0.09)
-
-        # Subtle contrast & natural vibrancy
-        surf_final = ImageEnhance.Color(surf_final).enhance(1.15)
-        surf_final = ImageEnhance.Contrast(surf_final).enhance(1.12)
-
-        # Save primary SRF (full resolution)
-        buf = io.BytesIO()
-        surf_final.save(buf, format='JPEG', quality=88)
-        jpg_bytes = buf.getvalue()
-        srf_bytes = sow_toolkit.jpg_to_srf(jpg_bytes)
-
-        # Save radar minimap SRFA (half resolution: 1024x1024 or 1536x1280)
-        mini_w, mini_h = img_w // 2, img_h // 2
-        mini_im = surf_final.resize((mini_w, mini_h), resample=Image.Resampling.BILINEAR)
-        mini_buf = io.BytesIO()
-        mini_im.save(mini_buf, format='JPEG', quality=85)
-        srfa_bytes = sow_toolkit.jpg_to_srf(mini_buf.getvalue())
-
-        # Thumbnail for UI preview
-        thumb = surf_final.resize((512, int(512 * height / width)), resample=Image.Resampling.BILINEAR)
-        thumb_buf = io.BytesIO()
-        thumb.save(thumb_buf, format='JPEG', quality=75)
-        thumb_b64 = "data:image/jpeg;base64," + base64.b64encode(thumb_buf.getvalue()).decode('ascii')
-    else:
-        # Fallback when Pillow is not installed: pure Python BMP -> System JPEG converter
-        srf_bytes, srfa_bytes, thumb_b64 = generate_procedural_fallback_srf(
-            width, height, biome, ground_grid, turret_grid, elev, p_spawn, e_spawn
-        )
+    srf_bytes, srfa_bytes, thumb_b64 = render_terrain_surface(
+        width, height, biome, ground_grid, turret_grid, elev, cutoff, seed, p_spawn, e_spawn)
 
     # 9. Build MAP binary
     tiles_data = []
@@ -659,11 +674,7 @@ def generate_terrain(
     if generate_bases:
         ptx, pty = p_spawn[0], p_spawn[1]
         # Player HQ (4x4) & PVT Disk
-        buildings.append({
-            "type": "HEADQUATER", "type_id": 100, "owner": "player",
-            "x": ptx, "y": pty, "level": 1, "health": 1000, "max_health": 1000,
-            "satellite": False, "production": ["L_ARMOR", "GATTLING"], "upgrades": [1]
-        })
+        buildings.append(sow_toolkit.make_building("HEADQUATER", "player", ptx, pty))
         # PVT Disk (Advancer) for Player (Unit coordinates are in pixels)
         units.append({
             "type": "DISK", "type_id": 40, "owner": "player",
@@ -684,11 +695,8 @@ def generate_terrain(
                     for dx in range(-r, r + 1):
                         tx, ty = cx + dx, cy + dy
                         if can_place_bld(tx, ty, bw, bh):
-                            buildings.append({
-                                "type": b_name, "type_id": b_id, "owner": "player",
-                                "x": tx, "y": ty, "level": 1, "health": hp, "max_health": hp,
-                                "satellite": False, "production": prods, "upgrades": []
-                            })
+                            buildings.append(sow_toolkit.make_building(
+                                b_name, "player", tx, ty, production=prods or None))
                             placed = True
                             break
                     if placed: break
@@ -701,11 +709,7 @@ def generate_terrain(
 
         etx, ety = e_spawn[0], e_spawn[1]
         # Enemy HQ (4x4) & PVT Disk
-        buildings.append({
-            "type": "HEADQUATER", "type_id": 100, "owner": "enemy",
-            "x": etx, "y": ety, "level": 1, "health": 1000, "max_health": 1000,
-            "satellite": False, "production": ["M_ARMOR", "ACHILLES"], "upgrades": [1, 2]
-        })
+        buildings.append(sow_toolkit.make_building("HEADQUATER", "enemy", etx, ety))
         units.append({
             "type": "DISK", "type_id": 40, "owner": "enemy",
             "x": (etx + 2) * tile_size, "y": (ety + 2) * tile_size
@@ -724,11 +728,8 @@ def generate_terrain(
                     for dx in range(-r, r + 1):
                         tx, ty = cx + dx, cy + dy
                         if can_place_bld(tx, ty, bw, bh):
-                            buildings.append({
-                                "type": b_name, "type_id": b_id, "owner": "enemy",
-                                "x": tx, "y": ty, "level": 1, "health": hp, "max_health": hp,
-                                "satellite": False, "production": prods, "upgrades": []
-                            })
+                            buildings.append(sow_toolkit.make_building(
+                                b_name, "enemy", tx, ty, production=prods or None))
                             placed = True
                             break
                     if placed: break
@@ -761,19 +762,9 @@ def generate_terrain(
                             tx = cand_x + dx
                             ty = cand_y + dy
                             if can_place_bld(tx, ty, bw, bh):
-                                buildings.append({
-                                    "type": b_type_name,
-                                    "type_id": b_id,
-                                    "owner": "neutral",
-                                    "x": tx,
-                                    "y": ty,
-                                    "level": 1,
-                                    "health": 500,
-                                    "max_health": 500,
-                                    "satellite": False,
-                                    "production": [],
-                                    "upgrades": []
-                                })
+                                prod = ["COUGAR"] if b_id == 108 else None
+                                buildings.append(sow_toolkit.make_building(
+                                    b_type_name, "neutral", tx, ty, production=prod))
                                 placed = True
                                 break
                         if placed: break

@@ -143,6 +143,14 @@ DEFAULT_EDT_HEADER = bytearray([
     0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00
 ])
 EDT_TAIL = bytes([0xE8, 0x1D, 0x00, 0x00])
+EDT_FORMAT_VERSION = 4
+KNOWN_EDT_VERSIONS = (3, 4)  # 3 only in Warmonger's M00
+
+def set_edt_mission_number(edt_bytes: bytes, number: int) -> bytes:
+    """Return the .edt with its mission number (u32 at 0x04) replaced."""
+    out = bytearray(edt_bytes)
+    struct.pack_into('<I', out, 4, number)
+    return bytes(out)
 
 # ==============================================================================
 # Helper functions
@@ -175,7 +183,10 @@ def parse_edt(file_bytes: bytes) -> Dict[str, Any]:
     
     header = file_bytes[:376]
     
-    number = struct.unpack('<H', header[0:2])[0]
+    # 0x00 is the format version (4 in every campaign mission), the mission
+    # number is the u32 at 0x04 (1 in M01 ... 22 in M22).
+    format_version = struct.unpack('<H', header[0:2])[0]
+    number = struct.unpack('<I', header[4:8])[0]
     p_money, n_money = struct.unpack('<II', header[0x08:0x10])
     p_bomber, n_bomber = struct.unpack('<II', header[0x14:0x1C])
     p_meteor, n_meteor = struct.unpack('<II', header[0x20:0x28])
@@ -264,6 +275,7 @@ def parse_edt(file_bytes: bytes) -> Dict[str, Any]:
             
     return {
         "mission_number": number,
+        "format_version": format_version,
         "resources": {
             "player": {"credits": p_money, "research": p_research},
             "enemy": {"credits": n_money, "research": n_research}
@@ -304,8 +316,12 @@ def serialize_edt(data: Dict[str, Any]) -> bytes:
         header = bytearray(DEFAULT_EDT_HEADER)
         
     # Update header with user JSON values
+    # Older editor versions wrote the mission number over the format version at
+    # 0x00, so repair anything that is not a known version.
+    if struct.unpack('<H', header[0:2])[0] not in KNOWN_EDT_VERSIONS:
+        header[0:2] = struct.pack('<H', EDT_FORMAT_VERSION)
     if "mission_number" in data:
-        header[0:2] = struct.pack('<H', data["mission_number"])
+        header[4:8] = struct.pack('<I', int(data["mission_number"]))
         
     res = data.get("resources", {})
     p_res = res.get("player", {})
@@ -367,17 +383,24 @@ def serialize_edt(data: Dict[str, Any]) -> bytes:
         max_hp = b.get("max_health", 1000)
         sat = 1 if b.get("satellite", False) else 0
         
-        # Production (max 3 units)
+        # Production: the record has 5 slots. The editor UI offers up to 3,
+        # but original missions use 4 (e.g. M19), so keep everything that fits.
         raw_prods = b.get("production", [])
         if isinstance(raw_prods, list):
-            prods = [get_unit_type_value(p) for p in raw_prods[:3]] + [0]*5
+            prods = [get_unit_type_value(p) for p in raw_prods[:5]] + [0]*5
         else:
             prods = [0]*5
-        
+
         # Upgrades (PVT tokens)
         allow_pvt = b.get("pvt_upgrade")
-        if allow_pvt is False or b.get("upgrades") == []:
+        raw_upgs = b.get("upgrades")
+        if allow_pvt is False or raw_upgs == []:
             upgs = [0]*5
+        elif isinstance(raw_upgs, list) and raw_upgs:
+            # An explicit list (from parse_edt, or rebuilt by the UI whenever the
+            # max level changes) is written as-is: original missions mix values
+            # 1 and 2 and their count need not equal max_level.
+            upgs = ([int(u) for u in raw_upgs] + [0]*5)[:5]
         elif "max_level" in b and b["max_level"] is not None:
             max_lvl = int(b["max_level"])
             upg_val = 2 if b_type == 103 else 1
@@ -680,6 +703,54 @@ BUILDING_FOOTPRINTS: Dict[int, Tuple[int, int]] = {
     106: (3, 3), # RESEARCH_STATION
     107: (3, 3), # AIR_FAN
 }
+
+# Values every original mission uses for an undamaged building. In the record,
+# "health" is a percentage (100 = intact) and "max_health" holds the hit points
+# for that percentage (all large buildings 13536, half-damaged ones 6768).
+BUILDING_FULL_HP: Dict[int, int] = {
+    25: 900,    # TURRET_DEFENCE
+    26: 1250,   # TURRET_ANTIAIR
+    27: 1540,   # TURRET_ION
+    28: 2100,   # TURRET_LED
+    29: 2600,   # TURRET_CLUSTER
+}
+LARGE_BUILDING_FULL_HP = 13536
+
+# Production slots of non-factory buildings, as in the original missions: one
+# entry per building level (a mine yields GOLD_1 at level 1, GOLD_2 at level 2...).
+DEFAULT_BUILDING_PRODUCTION: Dict[int, List[str]] = {
+    104: ["FIGHTER"],                                  # RADAR
+    105: ["GOLD_1", "GOLD_2", "GOLD_3"],               # MINE
+    106: ["RESEARCH_1", "RESEARCH_2"],                 # RESEARCH_STATION
+    107: ["POWER_1", "POWER_2"],                       # FAN
+}
+
+def building_full_hp(type_id: int) -> int:
+    return BUILDING_FULL_HP.get(type_id, LARGE_BUILDING_FULL_HP)
+
+def make_building(type_name: str, owner: str, x: int, y: int, level: int = 1,
+                  production: List[str] = None, upgrades: List[int] = None,
+                  health: int = 100) -> Dict[str, Any]:
+    """A building record shaped like the ones in the original missions."""
+    tid = get_unit_type_value(type_name)
+    if production is None:
+        production = list(DEFAULT_BUILDING_PRODUCTION.get(tid, []))
+    if upgrades is None:
+        upgrades = []
+    return {
+        "type": get_unit_type_name(tid),
+        "type_id": tid,
+        "owner": owner,
+        "x": x,
+        "y": y,
+        "level": level,
+        "health": health,
+        "max_health": building_full_hp(tid) * health // 100,
+        # Every HQ in the original campaign has this flag set
+        "satellite": tid == UnitType.HEADQUATER,
+        "production": production,
+        "upgrades": upgrades,
+    }
 
 def get_building_footprint(type_id_or_name: Any) -> Tuple[int, int]:
     tid = None
