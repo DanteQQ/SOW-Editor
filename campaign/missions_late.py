@@ -737,6 +737,7 @@ def m22():
 
 def all_missions():
     import missions as early
+    import missions_narrow as narrow
     return {1: early.m01, 2: early.m02, 4: early.m04, 5: early.m05, 6: early.m06,
-            7: m07, 8: m08, 9: m09, 10: m10, 11: m11, 12: m12, 13: m13, 14: m14, 15: m15,
-            16: m16, 17: m17, 18: m18, 19: m19, 20: m20, 21: m21, 22: m22}
+            7: m07, 8: m08, 9: m09, 10: m10, 11: narrow.m11, 12: m12, 13: m13, 14: m14, 15: m15,
+            16: m16, 17: narrow.m17, 18: m18, 19: m19, 20: narrow.m20, 21: m21, 22: m22}
