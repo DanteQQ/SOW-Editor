@@ -211,6 +211,28 @@ class Mission:
                 x, y = self.rng.choice(spots)
                 self.bld(TURRET_KIND[short], owner, x, y)
 
+    def turret_block(self, owner, short, cx, cy, w, h, r_min=3, r_max=11, pad=2):
+        """A tight w x h cluster of turrets (e.g. 2x2 anti-air) on open land around
+        (cx, cy), with a free tile all round so it never plugs a passage. Returns
+        False when there is no room."""
+        occ = self._occupied()
+        spots = []
+        for y0 in range(2, self.H - h - 2):
+            for x0 in range(2, self.W - w - 2):
+                mx, my = x0 + w / 2, y0 + h / 2
+                if not (r_min <= math.hypot(mx - cx, my - cy) <= r_max):
+                    continue
+                ring = [(x, y) for y in range(y0 - pad, y0 + h + pad) for x in range(x0 - pad, x0 + w + pad)]
+                if all(self.kind[y][x] == LAND and not self.no_turret[y][x] and (x, y) not in occ for x, y in ring):
+                    spots.append((x0, y0))
+        if not spots:
+            return False
+        x0, y0 = self.rng.choice(spots)
+        for y in range(y0, y0 + h):
+            for x in range(x0, x0 + w):
+                self.bld(TURRET_KIND[short], owner, x, y)
+        return True
+
     def squad(self, owner, cx, cy, types, r_max=4):
         occ = self._occupied()
         for t in types:

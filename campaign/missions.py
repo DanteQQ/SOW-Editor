@@ -25,6 +25,38 @@ def brief(coord, area, text, objective):
             "objective": "Cíl mise: " + objective}
 
 
+AA_BLOCKS = [(2, 2), (2, 3), (3, 2)]
+
+
+def campaign_rules(m, n):
+    """Rules applied to every mission on top of its own layout:
+    - missions 1-5: mines, factories and other producers have at most 2 levels;
+    - anti-air turrets in tight 2x2 / 2x3 blocks around every enemy HQ;
+    - satellite defence on enemy buildings around the HQ (on all of them later on)."""
+    early = n <= 5
+    for b in m.buildings:
+        if early and b["type_id"] >= 100 and b["type"] != "HEADQUATER" and len(b["production"]) > 2:
+            b["production"] = b["production"][:2]
+            b["upgrades"] = b["upgrades"][:2]
+        if early:
+            b["level"] = min(b["level"], 2)
+    blocks = 1 if n <= 3 else (2 if n <= 10 else 3)
+    for i, (hx, hy) in enumerate(m.enemy_hqs):
+        for j in range(blocks):
+            w, h = AA_BLOCKS[(i + j) % len(AA_BLOCKS)]
+            for size, r_max, pad in [((w, h), 12, 2), ((2, 2), 12, 2), ((w, h), 15, 1), ((2, 2), 15, 1)]:
+                if m.turret_block("enemy", "aa", hx + 2, hy + 2, size[0], size[1], 3, r_max, pad):
+                    break
+            else:
+                print(f"  {m.name}: no room for an anti-air block near the HQ at {hx},{hy}")
+    radius = 16 if n < 10 else 999
+    for b in m.buildings:
+        if b["owner"] == "enemy" and b["type_id"] >= 100 and any(
+                math.hypot(b["x"] - hx, b["y"] - hy) <= radius for hx, hy in m.enemy_hqs):
+            b["satellite"] = True
+    return m
+
+
 def finish_brief(m, n):
     """Prefix the briefing with the difficulty, since the game's own difficulty line
     belongs to the original mission of the slot."""

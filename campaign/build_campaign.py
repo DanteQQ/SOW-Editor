@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from sowcamp import OUT_DIR, T          # noqa: E402
-from missions import finish_brief             # noqa: E402
+from missions import finish_brief, campaign_rules   # noqa: E402
 from missions_late import all_missions        # noqa: E402
 
 MISSIONS = all_missions()
@@ -75,7 +75,7 @@ def main(argv):
     built = {}
     for n in nums:
         t0 = time.time()
-        m = finish_brief(MISSIONS[n](), n)
+        m = campaign_rules(finish_brief(MISSIONS[n](), n), n)
         rep = m.finish(mission_number=n)
         built[n] = m.name
         print(f"M{n:02d} {rep['name']}: {rep['size']} blocked {rep['blocked']:.0%}, "
