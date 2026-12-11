@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>State of War - Mission Architect</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Top Navigation & Action Bar -->
+  <header class="top-nav">
+    <div class="brand">
+      <div class="logo-icon">⚔️</div>
+      <div class="brand-text">
+        <span class="title">STATE OF WAR</span>
+        <span class="subtitle">MISSION ARCHITECT</span>
+      </div>
+    </div>
+
+    <div class="controls-group">
+      <div class="control-item">
+        <label for="gameSelect" data-i18n="labelGame">Hra:</label>
+        <select id="gameSelect"></select>
+      </div>
+      <div class="control-item">
+        <label for="levelSelect" data-i18n="labelMission">Mise:</label>
+        <select id="levelSelect"></select>
+        <button id="btnSaveCustom" class="btn btn-secondary" style="padding: 0.35rem 0.6rem; font-size: 0.8rem;" data-i18n-title="btnSaveCustomTitle" title="Uložit jako vlastní mapu...">
+          <span class="btn-icon">💾</span> <span data-i18n="btnSaveCustom">Uložit jako...</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="actions-group">
+      <button id="btnTerrainGen" class="btn btn-secondary" data-i18n-title="btnTerrainGenTitle" title="Procedurální náhodný generátor terénu a misí">
+        <span class="btn-icon">🎲</span> <span data-i18n="btnTerrainGen">Generátor terénu</span>
+      </button>
+      <button id="btnInstall" class="btn btn-primary" data-i18n-title="btnInstallTitle" title="Zkompiluje .EDT a nasadí do hry se zálohou">
+        <span class="btn-icon">⚡</span> <span data-i18n="btnInstall">Nainstalovat do hry</span>
+      </button>
+      <button id="btnRestore" class="btn btn-warning" data-i18n-title="btnRestoreTitle" title="Obnoví původní misi ze zálohy">
+        <span class="btn-icon">🔄</span> <span data-i18n="btnRestore">Obnovit originál</span>
+      </button>
+      <button id="btnUnlockAll" class="btn btn-secondary" data-i18n-title="btnUnlockAllTitle" title="Odemkne všechny mise a území kampaně">
+        <span class="btn-icon">🔓</span> <span data-i18n="btnUnlockAll">Odemknout mise</span>
+      </button>
+      <button id="btnLaunch" class="btn btn-success" data-i18n-title="btnLaunchTitle" title="Spustí State of War přes Steam nebo místní launcher">
+        <span class="btn-icon">▶️</span> <span data-i18n="btnLaunch">Spustit hru</span>
+      </button>
+
+      <!-- Language Switcher CZ / EN -->
+      <div class="lang-switch" data-i18n-title="langSwitchTitle" title="Přepnout jazyk / Switch Language">
+        <button class="lang-btn active" data-lang="cs">CZ</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Notification Banner -->
+  <div id="notification" class="notification hidden"></div>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Map Canvas Viewport -->
+    <section class="canvas-panel">
+      <div class="canvas-toolbar">
+        <div class="tool-buttons">
+          <button id="btnUndo" class="tool-btn" data-i18n-title="btnUndoTitle" title="Krok zpět (Ctrl+Z)" disabled>
+            <span data-i18n="btnUndo">↩️ Zpět</span>
+          </button>
+          <button id="btnRedo" class="tool-btn" data-i18n-title="btnRedoTitle" title="Krok vpřed (Ctrl+Y)" disabled>
+            <span data-i18n="btnRedo">↪️ Znovu</span>
+          </button>
+          <button id="toolPan" class="tool-btn active" data-i18n-title="toolPanTitle" title="Prohlížení a výběr (Tah myší / Kolečko)">
+            <span data-i18n="toolPan">✋ Vybrat / Posunout</span>
+          </button>
+          <button id="toolAdd" class="tool-btn" data-i18n-title="toolAddTitle" title="Režim přidávání nových entit kliknutím">
+            <span data-i18n="toolAdd">➕ Přidat entitu</span>
+          </button>
+          <button id="toolAirDrop" class="tool-btn" data-i18n-title="toolAirDropTitle" title="Vytvořit výsadek jednotek (začátek mise nebo posily)">
+            <span data-i18n="toolAirDrop">🪂 Výsadek</span>
+          </button>
+          <button id="toolZones" class="tool-btn" data-i18n-title="toolZonesTitle" title="Klikem nebo tažením myší nastavte, které čtverce jsou stavitelné (buildable) a které ne">
+            <span data-i18n="toolZones">🧱 Malovat zóny</span>
+          </button>
+          <button id="btnToggleGrid" class="tool-btn" data-i18n-title="btnGridTitle" title="Zapnout/vypnout mřížku">
+            <span data-i18n="btnGrid">🏁 Mřížka</span>
+          </button>
+          <button id="btnToggleZones" class="tool-btn" data-i18n-title="btnZonesTitle" title="Zobrazit/skrýt zóny povolené pro stavbu věží a budov">
+            <span data-i18n="btnZones">🛡️ Zóny stavění</span>
+          </button>
+          <button id="btnResetView" class="tool-btn" data-i18n-title="btnResetViewTitle" title="Vycentrovat na střed mapy">
+            <span data-i18n="btnResetView">🎯 Reset kamery</span>
+          </button>
+          <button id="btnIntegrityBadge" class="tool-btn badge-valid" data-i18n-title="integrityTitle" title="Kontrola integrity a platnosti mapy">
+            <span id="integrityIcon">🛡️</span> <span id="integrityText" data-i18n="integrityBadgeOk">Mapa v pořádku</span>
+          </button>
+        </div>
+
+        <div class="coord-tracker">
+          <span id="coordTile">Dlaždice: [0, 0]</span>
+          <span id="coordPixel">Pixely: [0, 0]</span>
+          <span id="zoomLevel">Zoom: 100%</span>
+        </div>
+      </div>
+
+      <!-- Add Entity Config Bar (Dedicated subbar below toolbar) -->
+      <div id="addEntityBar" class="add-entity-bar hidden">
+        <div class="add-bar-content">
+          <div class="add-bar-field">
+            <span class="add-bar-icon">➕</span>
+            <label data-i18n="labelEntityType">Vložit novou entitu:</label>
+            <select id="addEntityType" class="add-select-large">
+              <optgroup label="🪂 Výsadek jednotek (Air Drop)" data-i18n-label="optgroupAirDrop">
+                <option value="air_drop" data-i18n="optAirDrop">🪂 Výsadek / Air Drop (Start mise nebo posily)</option>
+              </optgroup>
+              <optgroup label="🏰 Základny a továrny" data-i18n-label="optgroupBases">
+                <option value="100">Velitelství (HQ)</option>
+                <option value="101">Malá továrna (Light Factory)</option>
+                <option value="102">Střední továrna (Medium Factory)</option>
+                <option value="103">Těžká továrna (Heavy Factory)</option>
+                <option value="108">Robotická továrna (Bot Factory)</option>
+                <option value="104">Radar</option>
+                <option value="105">Zlatý důl (Mine)</option>
+                <option value="106">Laboratoř (Research Station)</option>
+                <option value="107">Větrná elektrárna (Fan)</option>
+              </optgroup>
+              <optgroup label="🛡️ Obranné věže" data-i18n-label="optgroupTurrets">
+                <option value="25">Obranné dělo (TurretDefence)</option>
+                <option value="26">Protivzdušná věž (TurretAntiair)</option>
+                <option value="27">Iontové dělo (TurretIon)</option>
+                <option value="28">Laserová věž (TurretLED)</option>
+                <option value="29">Kazetová věž (TurretCluster)</option>
+              </optgroup>
+              <optgroup label="🎯 Dělostřelectvo (Artillery)" data-i18n-label="optgroupArti">
+                <option value="4">Dělostřelectvo Lvl 1 (L_ARTI)</option>
+                <option value="5">Dělostřelectvo Lvl 2 (M_ARTI)</option>
+                <option value="6">Dělostřelectvo Lvl 3 (H_ARTI)</option>
+              </optgroup>
+              <optgroup label="🚀 Protivzdušná obrana (Anti-Air)" data-i18n-label="optgroupAA">
+                <option value="1">Protivzdušná Lvl 1 (L_ANTIAIR)</option>
+                <option value="2">Protivzdušná Lvl 2 (M_ANTIAIR)</option>
+                <option value="3">Protivzdušná Lvl 3 (H_ANTIAIR)</option>
+              </optgroup>
+              <optgroup label="🛡️ Bojové tanky (Battle Tanks)" data-i18n-label="optgroupTanks">
+                <option value="7">Tank Lvl 1 (L_ARMOR)</option>
+                <option value="8">Tank Lvl 2 (M_ARMOR)</option>
+                <option value="9">Tank Lvl 3 (H_ARMOR)</option>
+              </optgroup>
+              <optgroup label="🔥 Plamenomety (Flame Tanks)" data-i18n-label="optgroupFlame">
+                <option value="10">Plamenomet Lvl 1 (L_FLAME)</option>
+                <option value="11">Plamenomet Lvl 2 (M_FLAME)</option>
+                <option value="12">Plamenomet Lvl 3 (H_FLAME)</option>
+              </optgroup>
+              <optgroup label="⚡ Speciální tanky (Special / Sonic)" data-i18n-label="optgroupSpec">
+                <option value="13">Speciální tank Lvl 1 (L_SPEC)</option>
+                <option value="14">Speciální tank Lvl 2 (M_SPEC)</option>
+                <option value="15">Speciální tank Lvl 3 (H_SPEC)</option>
+              </optgroup>
+              <optgroup label="🤖 Boti a roboti (Mechs & Bots)" data-i18n-label="optgroupBots">
+                <option value="40">🛸 PVT (Obsazovací disk / Advancer)</option>
+                <option value="41">Robot Kodiak</option>
+                <option value="42">Robot Mstitel (Avenger)</option>
+                <option value="43">Robot Jaguár (Cougar)</option>
+                <option value="44">Robot Rotačák (Gatling)</option>
+                <option value="45">Robot Achilles</option>
+                <option value="46">☢️ NAB (Jaderná bomba / Atomovka)</option>
+              </optgroup>
+              <optgroup label="✈️ Letectvo (Airforce)" data-i18n-label="optgroupAir">
+                <option value="32">Stíhač (Fighter)</option>
+                <option value="30">Bombardér (Bomber)</option>
+                <option value="31">Nosič (Carrier)</option>
+                <option value="33">Tripler</option>
+                <option value="34">Meteor</option>
+              </optgroup>
+              <optgroup label="📦 Suroviny a bedny" data-i18n-label="optgroupCrates">
+                <option value="16">Zlato 1 (Malá bedna)</option>
+                <option value="17">Zlato 2 (Střední bedna)</option>
+                <option value="18">Zlato 3 (Velká bedna)</option>
+                <option value="19">Výzkum 1 (Malá bedna)</option>
+                <option value="20">Výzkum 2 (Střední bedna)</option>
+                <option value="21">Výzkum 3 (Velká bedna)</option>
+                <option value="22">Energie 1 (Malá bedna)</option>
+                <option value="23">Energie 2 (Střední bedna)</option>
+                <option value="24">Energie 3 (Velká bedna)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Building Level & Max Level (visible ONLY for factories with levels) -->
+          <div id="addBuildingLevelGroup" class="add-bar-field add-sub-group">
+            <label data-i18n="labelStartLevel">Start Level:</label>
+            <select id="addEntityLevel">
+              <option value="1">Lvl 1 (Základní)</option>
+              <option value="2">Lvl 2 (Vylepšená ⭐)</option>
+              <option value="3">Lvl 3 (Max ⭐⭐)</option>
+              <option value="0">Lvl 0 (Satelit)</option>
+            </select>
+            <label data-i18n="labelMaxLevel">Max Lvl:</label>
+            <select id="addEntityMaxLevel">
+              <option value="1">Max 1</option>
+              <option value="2">Max 2</option>
+              <option value="3" selected>Max 3</option>
+            </select>
+          </div>
+
+          <!-- Unit Level (visible ONLY for scalable combat units) -->
+          <div id="addUnitLevelGroup" class="add-bar-field add-sub-group hidden">
+            <label data-i18n="labelUnitTier">Tier jednotky:</label>
+            <select id="addUnitLevel">
+              <option value="1">Lvl 1 (Lehká)</option>
+              <option value="2">Lvl 2 (Střední ⭐)</option>
+              <option value="3">Lvl 3 (Těžká ⭐⭐)</option>
+            </select>
+          </div>
+
+          <div class="add-bar-field">
+            <label data-i18n="labelOwner">Tým:</label>
+            <select id="addEntityOwner">
+              <option value="player" data-i18n="inspOwnerPlayer">Hráč (Modrá)</option>
+              <option value="enemy" data-i18n="inspOwnerEnemy">Nepřítel (Červená)</option>
+              <option value="neutral" data-i18n="inspOwnerNeutral">Neutrální (Žlutá)</option>
+            </select>
+          </div>
+
+          <div class="add-bar-actions">
+            <span class="hint" data-i18n="hintClickMap">👉 Klikněte do mapy pro umístění</span>
+            <button id="btnCloseAddBar" class="btn btn-secondary btn-sm" title="Zavřít režim vkládání">✖ Hotovo</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone Paint Config Bar (visible when toolZones is active) -->
+      <div id="zonePaintBar" class="add-entity-bar hidden">
+        <div class="add-bar-content">
+          <div class="add-bar-field">
+            <span class="add-bar-icon">🧱</span>
+            <label data-i18n="labelZoneMode">Typ čtverce:</label>
+            <select id="zonePaintMode" class="form-control" style="width:auto;">
+              <option value="0" data-i18n="zoneBuildable">✅ Buildable + Průchozí (Zelená)</option>
+              <option value="1" data-i18n="zoneTurretOnly">🛡️ Jen věže / Neprůchozí pro tanky (Modrá)</option>
+              <option value="3" data-i18n="zoneBlocked">🚫 Nebuildable / Překážka (Červená)</option>
+            </select>
+          </div>
+
+          <div class="add-bar-field">
+            <label data-i18n="labelZoneMethod">Nástroj:</label>
+            <select id="zonePaintMethod" class="form-control" style="width:auto;">
+              <option value="brush" data-i18n="zoneMethodBrush">🖌️ Štětec (klik / tah)</option>
+              <option value="rect" data-i18n="zoneMethodRect">🟦 Výběr obdélníkem</option>
+            </select>
+          </div>
+
+          <div id="zoneBrushSizeGroup" class="add-bar-field">
+            <label data-i18n="labelBrushSize">Velikost:</label>
+            <select id="zoneBrushSize" class="form-control" style="width:auto;">
+              <option value="1">1×1</option>
+              <option value="2">2×2</option>
+              <option value="3">3×3</option>
+              <option value="5">5×5</option>
+            </select>
+          </div>
+
+          <div class="add-bar-field" style="gap: 0.35rem;">
+            <button id="btnZoneFillAll" class="btn btn-secondary btn-sm" data-i18n="btnZoneFillAll" data-i18n-title="btnZoneFillAllTitle" title="Nastavit celou mapu jako Buildable">✅ Vše Buildable</button>
+            <button id="btnZoneBlockAll" class="btn btn-secondary btn-sm" data-i18n="btnZoneBlockAll" data-i18n-title="btnZoneBlockAllTitle" title="Nastavit celou mapu jako Blocked">🚫 Vše Blocked</button>
+          </div>
+
+          <div class="add-bar-actions">
+            <span class="hint" data-i18n="hintZonePaint">👉 Levé tlačítko: malovat | Pravé tlačítko: přepnout opačně (Buildable ↔ Blocked)</span>
+            <button id="btnCloseZoneBar" class="btn btn-secondary btn-sm" data-i18n="btnDone">✖ Hotovo</button>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <div id="canvasContainer" class="canvas-container">
+        <canvas id="mapCanvas"></canvas>
+        <div id="mapTooltip" class="map-tooltip hidden"></div>
+        <!-- Interactive Minimap / Radar HUD -->
+        <div id="editorMinimap" class="editor-minimap">
+          <div class="minimap-header">
+            <span class="minimap-title" data-i18n="minimapTitle">🧭 Radar (Minimapa)</span>
+            <button id="toggleMinimapBtn" class="minimap-toggle-btn" data-i18n-title="minimapToggleTitle" title="Skrýt / Zobrazit radar">▼</button>
+          </div>
+          <div id="minimapBody" class="minimap-body">
+            <canvas id="minimapCanvas" width="160" height="160"></canvas>
+            <div class="minimap-footer">
+              <span id="minimapCoords" class="minimap-coords">0, 0</span>
+              <span class="minimap-hint" data-i18n="minimapHint">Kliknutím posunout</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sidebar Editor Panel -->
+    <aside class="sidebar-panel">
+      <nav class="sidebar-tabs">
+        <button class="tab-btn active" data-tab="tabRules" data-i18n="tabRules">⚙️ Pravidla mise</button>
+        <button class="tab-btn" data-tab="tabEntity" data-i18n="tabEntity">🎯 Detail entity</button>
+        <button class="tab-btn" data-tab="tabList"><span data-i18n="tabList">📋 Seznam</span> (<span id="totalEntitiesCount">0</span>)</button>
+        <button class="tab-btn" data-tab="tabMapSets" data-i18n="tabMapSets">🗺️ Sady map</button>
+      </nav>
+
+      <!-- TAB 1: Mission Rules -->
+      <section id="tabRules" class="tab-content active">
+        <div class="card">
+          <div class="card-header" data-i18n="rulesResources">💰 Startovní suroviny</div>
+          <div class="card-body grid-2">
+            <div class="form-group">
+              <label data-i18n="labelPCredits">Kredity hráče</label>
+              <input type="number" id="pCredits" min="0" step="50">
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelPResearch">Výzkum hráče</label>
+              <input type="number" id="pResearch" min="0" step="50">
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelNCredits">Kredity nepřítele</label>
+              <input type="number" id="nCredits" min="0" step="50">
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelNResearch">Výzkum nepřítele</label>
+              <input type="number" id="nResearch" min="0" step="50">
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" data-i18n="rulesAirforce">✈️ Vzdušné síly (Airforce)</div>
+          <div class="card-body">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="tableAircraft">Letoun</th>
+                  <th data-i18n="tablePlayer">Hráč</th>
+                  <th data-i18n="tableEnemy">Nepřítel</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-i18n="aircraftFighter">Stíhač (Fighter)</td>
+                  <td><input type="number" id="pFighter" min="0" class="input-sm"></td>
+                  <td><input type="number" id="nFighter" min="0" class="input-sm"></td>
+                </tr>
+                <tr>
+                  <td data-i18n="aircraftBomber">Bombardér (Bomber)</td>
+                  <td><input type="number" id="pBomber" min="0" class="input-sm"></td>
+                  <td><input type="number" id="nBomber" min="0" class="input-sm"></td>
+                </tr>
+                <tr>
+                  <td data-i18n="aircraftCarrier">Výsadek (Carrier)</td>
+                  <td><input type="number" id="pCarrier" min="0" class="input-sm"></td>
+                  <td><input type="number" id="nCarrier" min="0" class="input-sm"></td>
+                </tr>
+                <tr>
+                  <td data-i18n="aircraftTripler">Trojan (Tripler)</td>
+                  <td><input type="number" id="pTripler" min="0" class="input-sm"></td>
+                  <td><input type="number" id="nTripler" min="0" class="input-sm"></td>
+                </tr>
+                <tr>
+                  <td data-i18n="aircraftMeteor">Meteority (Meteor)</td>
+                  <td><input type="number" id="pMeteor" min="0" class="input-sm"></td>
+                  <td><input type="number" id="nMeteor" min="0" class="input-sm"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" data-i18n="rulesTurrets">🛡️ Povolené obranné věže</div>
+          <div class="card-body grid-2">
+            <div class="turrets-column">
+              <h4 data-i18n="playerTurrets">Hráč</h4>
+              <label class="checkbox-row"><input type="checkbox" id="pTurretDefence"> <span data-i18n="turretDefence">Dělová věž</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="pTurretAntiair"> <span data-i18n="turretAntiair">Protivzdušná</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="pTurretIon"> <span data-i18n="turretIon">Plazmová (Ion)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="pTurretLed"> <span data-i18n="turretLed">Laserová (LED)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="pTurretCluster"> <span data-i18n="turretCluster">Kazetová</span></label>
+            </div>
+            <div class="turrets-column">
+              <h4 data-i18n="enemyTurrets">Nepřítel</h4>
+              <label class="checkbox-row"><input type="checkbox" id="nTurretDefence"> <span data-i18n="turretDefence">Dělová věž</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="nTurretAntiair"> <span data-i18n="turretAntiair">Protivzdušná</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="nTurretIon"> <span data-i18n="turretIon">Plazmová (Ion)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="nTurretLed"> <span data-i18n="turretLed">Laserová (LED)</span></label>
+              <label class="checkbox-row"><input type="checkbox" id="nTurretCluster"> <span data-i18n="turretCluster">Kazetová</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" data-i18n="rulesDisk">🛸 PVT Disk (Advancer)</div>
+          <div class="card-body grid-2">
+            <div class="form-group">
+              <label data-i18n="labelPDiskAttack">Útok disku hráče</label>
+              <input type="number" id="pDiskAttack" min="0">
+            </div>
+            <div class="form-group">
+              <label data-i18n="labelNDiskAttack">Útok disku nepřítele</label>
+              <input type="number" id="nDiskAttack" min="0">
+            </div>
+            <div class="form-group">
+              <label class="checkbox-row"><input type="checkbox" id="pDiskRebuild"> <span data-i18n="labelPDiskRebuild">Auto-oživení hráče</span></label>
+            </div>
+            <div class="form-group">
+              <label class="checkbox-row"><input type="checkbox" id="nDiskRebuild"> <span data-i18n="labelNDiskRebuild">Auto-oživení nepřítele</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" data-i18n="rulesTimeLimit">⏳ Časový limit mise</div>
+          <div class="card-body">
+            <label class="checkbox-row"><input type="checkbox" id="timeLimitEnabled"> <span data-i18n="labelTimeLimitEnabled">Aktivovat časový limit</span></label>
+            <div class="grid-2 mt-2">
+              <div class="form-group">
+                <label data-i18n="labelTimeLimitSeconds">Čas (v sekundách)</label>
+                <input type="number" id="timeLimitSeconds" min="0" step="30">
+              </div>
+              <div class="form-group">
+                <label data-i18n="labelTimeLimitType">Výsledek po vypršení</label>
+                <select id="timeLimitType">
+                  <option value="victory" data-i18n="limitVictory">Vítězství (Victory)</option>
+                  <option value="fail" data-i18n="limitFail">Prohra (Defeat)</option>
+                  <option value="reinforcement" data-i18n="limitReinforcement">Příchod posil (Reinforcements)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Entity Detail -->
+      <section id="tabEntity" class="tab-content">
+        <div id="noEntitySelected" class="empty-state">
+          <span data-i18n="inspSelectPrompt">👈 Klikni na budovu nebo jednotku na mapě pro její úpravu.</span>
+        </div>
+
+        <div id="entityInspector" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <span id="inspTitle">Entita</span>
+              <span id="inspBadge" class="badge"></span>
+            </div>
+            <div class="card-body">
+              <div class="form-group">
+                <label data-i18n="inspType">Typ:</label>
+                <select id="inspType"></select>
+              </div>
+
+              <div class="form-group">
+                <label data-i18n="inspOwnerLabel">Vlastník (Tým):</label>
+                <select id="inspOwner">
+                  <option value="player" data-i18n="inspOwnerPlayer">Hráč (Modrá)</option>
+                  <option value="enemy" data-i18n="inspOwnerEnemy">Nepřítel (Červená)</option>
+                  <option value="neutral" data-i18n="inspOwnerNeutral">Neutrální (Žlutá)</option>
+                </select>
+              </div>
+
+              <div class="grid-2">
+                <div class="form-group">
+                  <label id="lblInspX">Pozice X</label>
+                  <input type="number" id="inspX">
+                </div>
+                <div class="form-group">
+                  <label id="lblInspY">Pozice Y</label>
+                  <input type="number" id="inspY">
+                </div>
+              </div>
+
+              <div id="buildingFields">
+                <div class="grid-2">
+                  <div class="form-group">
+                    <label data-i18n="inspHealth">Životy (%)</label>
+                    <input type="number" id="inspHealth" min="1" max="100">
+                  </div>
+                  <div class="form-group">
+                    <label data-i18n="inspSatellite">Satelitní režim</label>
+                    <select id="inspSatellite" class="form-control">
+                      <option value="false">Ne (Samostatná budova)</option>
+                      <option value="true">Ano (Satelit)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Building Level & Max Level (Visible ONLY for buildings that have levels: HQ, Factories) -->
+                <div id="buildingLevelRow" class="mt-2">
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label data-i18n="inspLevel">Aktuální úroveň (Level)</label>
+                      <select id="inspLevel" class="form-control">
+                        <option value="1">Úroveň 1 (Základní)</option>
+                        <option value="2">Úroveň 2 (Vylepšená ⭐)</option>
+                        <option value="3">Úroveň 3 (Max ⭐⭐)</option>
+                        <option value="0">Úroveň 0 (Satelit / Neaktivní)</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label data-i18n="inspMaxLevel">Maximální úroveň (Max Lvl)</label>
+                      <select id="inspMaxLevel" class="form-control">
+                        <option value="1">Max 1 (Bez dalších vylepšení)</option>
+                        <option value="2">Max 2 (Možno 1× vylepšit)</option>
+                        <option value="3">Max 3 (Možno 2× vylepšit)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button id="btnOpenPopupFromInsp" type="button" class="btn btn-outline btn-sm btn-block mt-2">
+                    ⚡ Otevřít rychlé okno úrovní
+                  </button>
+                </div>
+
+                <!-- Unit Production Section (Min 1, Max 3 units) -->
+                <div id="factoryProdSection" class="mt-3">
+                  <div class="popup-section-label" data-i18n="factoryProdTitle">🛠️ Výroba jednotek v továrně:</div>
+                  <div class="prod-count-btn-group mt-1" id="inspProdCountBtns">
+                    <button type="button" class="level-btn active" data-pcount="1">
+                      <span class="lvl-num">1</span>
+                      <span class="lvl-desc" data-i18n="prodCount1">1 jednotka</span>
+                    </button>
+                    <button type="button" class="level-btn" data-pcount="2">
+                      <span class="lvl-num">2</span>
+                      <span class="lvl-desc" data-i18n="prodCount2">2 jednotky</span>
+                    </button>
+                    <button type="button" class="level-btn" data-pcount="3">
+                      <span class="lvl-num">3</span>
+                      <span class="lvl-desc" data-i18n="prodCount3">3 jednotky</span>
+                    </button>
+                  </div>
+
+                  <div class="prod-slots-container mt-2">
+                    <!-- Slot 1 -->
+                    <div class="prod-slot-card" id="inspProdSlot1">
+                      <div class="slot-header-row">
+                        <span class="slot-title" data-i18n="slot1Title">1. Jednotka:</span>
+                        <span class="slot-badge-ok" data-i18n="slotUnlockedStart">✅ Od začátku (Lvl 1)</span>
+                      </div>
+                      <select id="inspProdUnit1" class="form-control prod-unit-select mt-1"></select>
+                    </div>
+
+                    <!-- Slot 2 -->
+                    <div class="prod-slot-card hidden mt-2" id="inspProdSlot2">
+                      <div class="slot-header-row">
+                        <span class="slot-title" data-i18n="slot2Title">2. Jednotka:</span>
+                        <label class="pvt-checkbox-label">
+                          <input type="checkbox" id="inspProdPvtReq2">
+                          <span data-i18n="slotReqPvtLvl2">🔒 Vyžaduje PVT upgrade (Lvl 2)</span>
+                        </label>
+                      </div>
+                      <select id="inspProdUnit2" class="form-control prod-unit-select mt-1"></select>
+                    </div>
+
+                    <!-- Slot 3 -->
+                    <div class="prod-slot-card hidden mt-2" id="inspProdSlot3">
+                      <div class="slot-header-row">
+                        <span class="slot-title" data-i18n="slot3Title">3. Jednotka:</span>
+                        <label class="pvt-checkbox-label">
+                          <input type="checkbox" id="inspProdPvtReq3">
+                          <span data-i18n="slotReqPvtLvl3">🔒 Vyžaduje PVT upgrade (Lvl 3)</span>
+                        </label>
+                      </div>
+                      <select id="inspProdUnit3" class="form-control prod-unit-select mt-1"></select>
+                    </div>
+                  </div>
+
+                  <div class="form-group mt-3 pvt-box">
+                    <label class="pvt-checkbox-label">
+                      <input type="checkbox" id="inspAllowPvtUpgrade" checked>
+                      <span data-i18n="allowPvtUpgrade">🛸 Povolit PVT upgrade továrny (PVT diskem)</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div id="unitFields" class="hidden">
+                <div class="form-group" id="unitLevelGroup">
+                  <label data-i18n="inspUnitLevel">Úroveň jednotky (Tier):</label>
+                  <select id="inspUnitLevel" class="form-control">
+                    <option value="1">Level 1 (Lehká)</option>
+                    <option value="2">Level 2 (Střední)</option>
+                    <option value="3">Level 3 (Těžká)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Air Drop Fields -->
+              <div id="airDropFields" class="hidden">
+                <div class="form-group">
+                  <label data-i18n="labelDropTime">⏱️ Čas příletu výsadku (sekundy):</label>
+                  <input type="number" id="inspDropTime" min="0" max="999" step="5" class="form-control" value="0">
+                  <small class="form-hint" data-i18n="hintDropTime" style="color: #94a3b8; font-size: 0.72rem; display: block; margin-top: 0.2rem;">0s = Ihned při začátku mise | &gt;0s = Posily během mise</small>
+                </div>
+                <div class="form-group mt-2">
+                  <label data-i18n="labelDropUnits">🪂 Jednotky výsadku (1 až 4 jednotky):</label>
+                  <div id="inspDropUnitsList" class="drop-units-list mt-1"></div>
+                  <button type="button" id="btnAddDropUnit" class="btn btn-secondary btn-sm mt-2" data-i18n="btnAddDropUnit">➕ Přidat jednotku do výsadku</button>
+                </div>
+              </div>
+
+              <div class="mt-3">
+                <button id="btnDeleteEntity" class="btn btn-danger btn-block" data-i18n="inspDeleteBtn">
+                  🗑️ Smazat entitu
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Entity List -->
+      <section id="tabList" class="tab-content">
+        <div class="list-filter">
+          <input type="text" id="filterInput" placeholder="Filtrovat budovy a jednotky..." data-i18n-placeholder="filterPlaceholder">
+        </div>
+        <div id="entitiesList" class="entities-list"></div>
+      </section>
+
+      <!-- TAB 4: Map Sets / Campaign Playlist -->
+      <section id="tabMapSets" class="tab-content">
+        <div class="card">
+          <div class="card-header" data-i18n="mapSetsCardHeader">🗺️ Sady map pro kampaň</div>
+          <div class="card-body">
+            <div class="form-group">
+              <label for="mapSetSelect" data-i18n="labelActiveSet">Aktivní sada map:</label>
+              <select id="mapSetSelect" class="form-control"></select>
+            </div>
+            <div class="grid-2 mt-2">
+              <button id="btnNewMapSet" class="btn btn-secondary btn-sm">
+                <span>➕</span> <span data-i18n="mapSetNew">Nová sada</span>
+              </button>
+              <button id="btnSaveMapSet" class="btn btn-secondary btn-sm">
+                <span>💾</span> <span data-i18n="mapSetSave">Uložit sadu</span>
+              </button>
+            </div>
+            <div class="mt-3">
+              <button id="btnActivateMapSet" class="btn btn-primary btn-block">
+                <span class="btn-icon">🚀</span> <span data-i18n="mapSetActivate">Aktivovat a hrát tuto sadu</span>
+              </button>
+              <button id="btnRestoreCampaign" class="btn btn-warning btn-block mt-2">
+                <span class="btn-icon">🔄</span> <span data-i18n="mapSetRestore">Obnovit původní kampaň</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-2">
+          <div class="card-header">📋 <span data-i18n="mapSetSlotsHeader">Přiřazení misí (Sloty M01 - M22)</span></div>
+          <div class="card-body" style="max-height: 380px; overflow-y: auto; padding: 0.3rem;">
+            <table class="map-set-slots-table">
+              <thead>
+                <tr>
+                  <th style="width: 25%;">Slot</th>
+                  <th style="width: 75%;">Vybraná mapa</th>
+                </tr>
+              </thead>
+              <tbody id="mapSetSlotsBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Launch Modal -->
+  <div id="launchModal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 data-i18n="launchModalTitle">🚀 Spuštění hry State of War</h3>
+        <button class="modal-close" id="btnCloseLaunchModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p data-i18n="launchModalDesc">Hru lze spustit dvěma způsoby:</p>
+        <div class="launch-option">
+          <strong data-i18n="launchSteamTitle">1. Přes Steam (doporučeno na PC):</strong>
+          <p data-i18n="launchSteamDesc">Kliknutím se aktivuje oficiální Steam spouštěč:</p>
+          <a id="steamLink" href="steam://rungameid/744900" class="btn btn-primary btn-block" data-i18n="launchSteamBtn">
+            ▶️ Otevřít ve Steamu (steam://rungameid/744900)
+          </a>
+        </div>
+        <div class="launch-option mt-3">
+          <strong data-i18n="launchBatTitle">2. Přes BAT skript na Windows:</strong>
+          <p data-i18n="launchBatDesc">Ve složce hry byl vytvořen skript <code id="batPathDisplay">spustit_hru.bat</code>. Na hostitelském Windows na něj stačí dvakrát kliknout.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Terrain Generator Modal -->
+  <div id="terrainGenModal" class="modal hidden">
+    <div class="modal-box modal-box-large">
+      <div class="modal-header">
+        <h3 data-i18n="terrainModalTitle">🎲 Generátor terénu &amp; Vlastní obrázek</h3>
+        <button class="modal-close" id="btnCloseTerrainModal">&times;</button>
+      </div>
+      <div class="modal-mode-tabs">
+        <button id="tabModeGenerate" class="mode-tab-btn active" type="button" data-i18n="tabModeGenerate">🎲 Náhodný generátor</button>
+        <button id="tabModeUpload" class="mode-tab-btn" type="button" data-i18n="tabModeUpload">🖼️ Nahrát vlastní obrázek</button>
+      </div>
+      <div class="modal-body modal-split">
+        <!-- Settings Column: Procedural Generator -->
+        <div id="genSettingsPanel" class="gen-settings">
+          <div class="form-group">
+            <label for="genBiome" data-i18n="genBiomeLabel">Biom / Vzhled povrchu:</label>
+            <select id="genBiome" class="form-control">
+              <option value="temperate" data-i18n="biomeTemperate">🌲 Zelené údolí (Temperate)</option>
+              <option value="desert" data-i18n="biomeDesert">🏜️ Písečné kaňony (Desert)</option>
+              <option value="snow" data-i18n="biomeSnow">❄️ Arktická pustina (Snow)</option>
+              <option value="volcanic" data-i18n="biomeVolcanic">🌋 Sopečné peklo (Volcanic)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group half">
+              <label for="genSize" data-i18n="genSizeLabel">Velikost mapy:</label>
+              <select id="genSize" class="form-control">
+                <option value="64x64" data-i18n="size64">64 × 64 (2048px)</option>
+                <option value="96x80" data-i18n="size96">96 × 80 (3072px)</option>
+              </select>
+            </div>
+            <div class="form-group half">
+              <label for="genStyle" data-i18n="genStyleLabel">Styl terénu:</label>
+              <select id="genStyle" class="form-control">
+                <option value="valleys" data-i18n="styleValleys">Kaňony a soutěsky</option>
+                <option value="islands" data-i18n="styleIslands">Ostrovy a jezera</option>
+                <option value="arena" data-i18n="styleArena">Centrální aréna</option>
+                <option value="highlands" data-i18n="styleHighlands">Horská plošina</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group half">
+              <label for="genSymmetry" data-i18n="genSymmetryLabel">Symetrie:</label>
+              <select id="genSymmetry" class="form-control">
+                <option value="rotational" data-i18n="symRotational">Rotační 180° (Férové)</option>
+                <option value="horizontal" data-i18n="symHorizontal">Horizontální</option>
+                <option value="vertical" data-i18n="symVertical">Vertikální</option>
+                <option value="none" data-i18n="symNone">Žádná (Asymetrie)</option>
+              </select>
+            </div>
+            <div class="form-group half">
+              <label for="genTarget" data-i18n="genTargetLabel">Cílový slot mise:</label>
+              <select id="genTarget" class="form-control"></select>
+            </div>
+          </div>
+
+          <div id="genCustomNameGroup" class="form-group hidden">
+            <label for="genCustomName" data-i18n="labelGenCustomName">Název nové vlastní mapy:</label>
+            <input type="text" id="genCustomName" class="form-control" placeholder="napr. Poustni_Pevnost" />
+          </div>
+
+          <div class="form-group">
+            <div class="slider-label">
+              <label for="genObstacles" data-i18n="genObstaclesLabel">Hustota překážek (Hory/Voda):</label>
+              <span id="genObstaclesVal">12 %</span>
+            </div>
+            <input type="range" id="genObstacles" min="0" max="35" value="12" class="form-range" />
+          </div>
+
+          <div class="form-group">
+            <div class="slider-label">
+              <label for="genTurrets" data-i18n="genTurretsLabel">Hustota stavebních zón (Věže):</label>
+              <span id="genTurretsVal">25 %</span>
+            </div>
+            <input type="range" id="genTurrets" min="10" max="45" value="25" class="form-range" />
+          </div>
+
+          <div class="form-group">
+            <label for="genSeed" data-i18n="genSeedLabel">Semínko generátoru (Seed):</label>
+            <div class="input-with-btn">
+              <input type="number" id="genSeed" class="form-control" placeholder="Náhodné číslo..." />
+              <button id="btnRandomSeed" class="btn btn-secondary" title="Vygenerovat nové číslo">
+                <span data-i18n="btnNewSeed">🎲 Nové</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group checkbox-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="genBases" checked />
+              <span data-i18n="genBasesLabel">Vygenerovat základny (HQ, továrny, doly, jednotky)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Settings Column: Custom Image Upload -->
+        <div id="uploadSettingsPanel" class="gen-settings hidden">
+          <div class="form-group">
+            <label data-i18n="labelUploadImage">🖼️ Vybrat vlastní obrázek terénu:</label>
+            <div id="uploadDropzone" class="upload-dropzone">
+              <input type="file" id="customImageInput" accept="image/*" class="hidden" />
+              <div class="upload-dropzone-text" data-i18n="uploadDropzoneText">
+                <span style="font-size:1.6rem;">📂</span><br>
+                <strong>Klikněte pro výběr obrázku</strong> nebo jej sem přetáhněte<br>
+                <small style="color:var(--text-muted);">PNG, JPG, BMP, WebP (automaticky se přizpůsobí velikosti mapy)</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group half">
+              <label for="uploadSize" data-i18n="labelUploadSize">Velikost mapy (čtvercová síť):</label>
+              <select id="uploadSize" class="form-control">
+                <option value="64x64" data-i18n="uploadSize64">64 × 64 čtverců (2048×2048 px)</option>
+                <option value="96x80" data-i18n="uploadSize96">96 × 80 čtverců (3072×2560 px)</option>
+              </select>
+            </div>
+            <div class="form-group half">
+              <label for="uploadTarget" data-i18n="genTargetLabel">Cílový slot mise:</label>
+              <select id="uploadTarget" class="form-control"></select>
+            </div>
+          </div>
+
+          <div id="uploadCustomNameGroup" class="form-group hidden">
+            <label for="uploadCustomName" data-i18n="labelGenCustomName">Název nové vlastní mapy:</label>
+            <input type="text" id="uploadCustomName" class="form-control" placeholder="napr. Moje_Mapa_Z_Obrazku" />
+          </div>
+
+          <div class="form-group">
+            <label for="uploadDefaultZone" data-i18n="labelUploadDefaultZone">Výchozí stav čtverců po nahrání:</label>
+            <select id="uploadDefaultZone" class="form-control">
+              <option value="buildable" data-i18n="optDefaultBuildable">✅ Vše stavitelné (klikem/tažením označím překážky)</option>
+              <option value="blocked" data-i18n="optDefaultBlocked">🚫 Vše zakázané (klikem/tažením povolím stavební zóny)</option>
+            </select>
+          </div>
+
+          <div class="form-group checkbox-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="uploadGenBases" checked />
+              <span data-i18n="genBasesLabel">Vygenerovat výchozí základny (HQ, továrny, doly, jednotky)</span>
+            </label>
+          </div>
+
+          <div class="hint" data-i18n="uploadHintBox" style="background:rgba(0,229,255,0.08); border:1px solid rgba(0,229,255,0.25); padding:0.6rem; border-radius:6px; font-size:0.82rem;">
+            💡 Po nahrání se obrázek automaticky rozdělí na čtvercovou síť a zapne se nástroj <b>🧱 Malovat zóny</b>, kde si kliknutím nebo tažením myší vyberete, které čtverce jsou buildable a které ne.
+          </div>
+        </div>
+
+        <!-- Preview Column -->
+        <div class="gen-preview-panel">
+          <div class="preview-container">
+            <img id="genPreviewImg" class="preview-img" alt="Náhled terénu..." />
+            <canvas id="uploadGridOverlay" class="preview-grid-overlay hidden"></canvas>
+            <div id="genPreviewLoading" class="preview-spinner hidden">
+              <div class="spinner"></div>
+              <span data-i18n="genGeneratingText">Generuji procedurální terén...</span>
+            </div>
+          </div>
+          <div id="genStatsBadge" class="gen-stats-badge" data-i18n="genPreviewPlaceholder">
+            Klikněte na „Přegenerovat náhled“ pro zobrazení
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnGenPreview" class="btn btn-secondary">
+          <span class="btn-icon">🔄</span> <span data-i18n="btnPreview">Přegenerovat náhled</span>
+        </button>
+        <button id="btnRepaintCurrent" class="btn btn-secondary" title="Překreslí vizuální povrch aktuálně otevřené mapy tímto biomem">
+          <span class="btn-icon">🎨</span> <span data-i18n="btnRepaintSurface">Překreslit grafiku této mapy</span>
+        </button>
+        <button id="btnGenApply" class="btn btn-primary">
+          <span class="btn-icon">🚀</span> <span data-i18n="btnApply">Aplikovat do mise a načíst</span>
+        </button>
+        <button id="btnUploadApply" class="btn btn-primary hidden">
+          <span class="btn-icon">🖼️</span> <span data-i18n="btnUploadApply">Vytvořit mapu z obrázku a upravit zóny</span>
+        </button>
+        <button id="btnCancelGen" class="btn btn-outline" data-i18n="btnClose">Zavřít</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map Integrity Diagnostics Modal -->
+  <div id="integrityModal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 data-i18n="integrityModalTitle">🛡️ Kontrola integrity a platnosti mapy</h3>
+        <button class="modal-close" id="btnCloseIntegrityModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p data-i18n="integrityModalDesc">Automatická diagnostika chyb, které by mohly způsobit pád hry nebo okamžitou prohru:</p>
+        <div id="integrityIssuesList" class="diagnostics-list">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnAutoFixIssues">
+          <span>⚡</span> <span data-i18n="integrityAutoFix">Rychlá automatická oprava</span>
+        </button>
+        <button class="btn btn-outline" id="btnCloseIntegrityModal2" data-i18n="btnClose">Zavřít</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save As Custom Map Modal -->
+  <div id="saveCustomModal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 data-i18n="saveCustomModalTitle">💾 Uložit jako vlastní mapu</h3>
+        <button class="modal-close" id="btnCloseSaveCustomModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="customMapNameInput" data-i18n="labelCustomMapName">Název vlastní mapy:</label>
+          <input type="text" id="customMapNameInput" class="form-control" placeholder="napr. Moje_Poustni_Pevnost" />
+          <small class="hint" data-i18n="customMapNameHint" style="display:block; margin-top:0.4rem; color:var(--text-muted);">
+            Bude uloženo do složky custom_levels a přidáno do nabídky misí a sad map.
+          </small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnConfirmSaveCustom" class="btn btn-primary">
+          <span class="btn-icon">💾</span> <span data-i18n="btnSaveCustomConfirm">Uložit mapu</span>
+        </button>
+        <button id="btnCancelSaveCustom" class="btn btn-outline" data-i18n="btnClose">Zavřít</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Factory & Unit Quick Edit Popup Window -->
+  <div id="factoryPopupModal" class="modal hidden">
+    <div class="modal-box factory-popup-box">
+      <div class="modal-header">
+        <h3 id="popupBuildingTitle">🏭 Továrna: Velitelství</h3>
+        <button class="modal-close" id="btnCloseFactoryPopup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="popup-meta-row">
+          <div class="popup-meta-item">
+            <span class="meta-label">Souřadnice:</span>
+            <span id="popupBuildingCoords" class="meta-val font-mono">[0, 0]</span>
+          </div>
+          <div class="popup-meta-item">
+            <span class="meta-label">Vlastník:</span>
+            <span id="popupBuildingOwnerBadge" class="badge player">Hráč</span>
+          </div>
+        </div>
+
+        <!-- Section for buildings with levels (HQ, Factories) -->
+        <div id="popupLevelSection">
+          <div class="form-group mt-3">
+            <label class="popup-section-label">⭐ Aktuální startovní úroveň (Level):</label>
+            <div class="popup-btn-group" id="popupLevelBtns">
+              <button type="button" class="level-btn" data-lvl="0">
+                <span class="lvl-num">0</span>
+                <span class="lvl-desc">Satelit</span>
+              </button>
+              <button type="button" class="level-btn active" data-lvl="1">
+                <span class="lvl-num">1</span>
+                <span class="lvl-desc">Základní</span>
+              </button>
+              <button type="button" class="level-btn" data-lvl="2">
+                <span class="lvl-num">2</span>
+                <span class="lvl-desc">Vylepšená ⭐</span>
+              </button>
+              <button type="button" class="level-btn" data-lvl="3">
+                <span class="lvl-num">3</span>
+                <span class="lvl-desc">Max ⭐⭐</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group mt-3">
+            <label class="popup-section-label">🏆 Maximální povolená úroveň (Max Upgrades):</label>
+            <div class="popup-btn-group" id="popupMaxLevelBtns">
+              <button type="button" class="level-btn" data-max="1">
+                <span class="lvl-num">Max 1</span>
+                <span class="lvl-desc">Bez upgradů</span>
+              </button>
+              <button type="button" class="level-btn" data-max="2">
+                <span class="lvl-num">Max 2</span>
+                <span class="lvl-desc">1× upgrade</span>
+              </button>
+              <button type="button" class="level-btn active" data-max="3">
+                <span class="lvl-num">Max 3</span>
+                <span class="lvl-desc">2× upgrade (⭐⭐)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unit Production Section for Factories (Min 1, Max 3 units) -->
+        <div id="popupProdSection" class="mt-3">
+          <label class="popup-section-label" data-i18n="factoryProdTitlePopup">🛠️ Vyráběné jednotky (min 1, max 3):</label>
+          <div class="prod-count-btn-group mt-1" id="popupProdCountBtns">
+            <button type="button" class="level-btn active" data-pcount="1">
+              <span class="lvl-num">1</span>
+              <span class="lvl-desc" data-i18n="prodCount1">1 jednotka</span>
+            </button>
+            <button type="button" class="level-btn" data-pcount="2">
+              <span class="lvl-num">2</span>
+              <span class="lvl-desc" data-i18n="prodCount2">2 jednotky</span>
+            </button>
+            <button type="button" class="level-btn" data-pcount="3">
+              <span class="lvl-num">3</span>
+              <span class="lvl-desc" data-i18n="prodCount3">3 jednotky</span>
+            </button>
+          </div>
+
+          <div class="prod-slots-container mt-2">
+            <!-- Slot 1 -->
+            <div class="prod-slot-card" id="popupProdSlot1">
+              <div class="slot-header-row">
+                <span class="slot-title" data-i18n="slot1Title">1. Jednotka:</span>
+                <span class="slot-badge-ok" data-i18n="slotUnlockedStart">✅ Od začátku (Lvl 1)</span>
+              </div>
+              <select id="popupProdUnit1" class="form-control prod-unit-select mt-1"></select>
+            </div>
+
+            <!-- Slot 2 -->
+            <div class="prod-slot-card hidden mt-2" id="popupProdSlot2">
+              <div class="slot-header-row">
+                <span class="slot-title" data-i18n="slot2Title">2. Jednotka:</span>
+                <label class="pvt-checkbox-label">
+                  <input type="checkbox" id="popupProdPvtReq2">
+                  <span data-i18n="slotReqPvtLvl2">🔒 Vyžaduje PVT upgrade (Lvl 2)</span>
+                </label>
+              </div>
+              <select id="popupProdUnit2" class="form-control prod-unit-select mt-1"></select>
+            </div>
+
+            <!-- Slot 3 -->
+            <div class="prod-slot-card hidden mt-2" id="popupProdSlot3">
+              <div class="slot-header-row">
+                <span class="slot-title" data-i18n="slot3Title">3. Jednotka:</span>
+                <label class="pvt-checkbox-label">
+                  <input type="checkbox" id="popupProdPvtReq3">
+                  <span data-i18n="slotReqPvtLvl3">🔒 Vyžaduje PVT upgrade (Lvl 3)</span>
+                </label>
+              </div>
+              <select id="popupProdUnit3" class="form-control prod-unit-select mt-1"></select>
+            </div>
+          </div>
+
+          <div class="form-group mt-2 pvt-box">
+            <label class="pvt-checkbox-label">
+              <input type="checkbox" id="popupAllowPvtUpgrade" checked>
+              <span data-i18n="allowPvtUpgrade">🛸 Povolit PVT upgrade továrny (PVT diskem)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Section for scalable units (Artillery, Tanks, AA, etc.) -->
+        <div id="popupUnitSection" class="hidden">
+          <div class="form-group mt-3">
+            <label class="popup-section-label">🚀 Úroveň jednotky (Tier):</label>
+            <div class="popup-btn-group" id="popupUnitLevelBtns">
+              <button type="button" class="level-btn" data-tier="1">
+                <span class="lvl-num">Lvl 1</span>
+                <span class="lvl-desc">Lehká</span>
+              </button>
+              <button type="button" class="level-btn" data-tier="2">
+                <span class="lvl-num">Lvl 2</span>
+                <span class="lvl-desc">Střední ⭐</span>
+              </button>
+              <button type="button" class="level-btn" data-tier="3">
+                <span class="lvl-num">Lvl 3</span>
+                <span class="lvl-desc">Těžká ⭐⭐</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Common Quick Controls: Owner & Health -->
+        <div class="grid-2 mt-3">
+          <div class="form-group">
+            <label>Tým (Vlastník):</label>
+            <select id="popupOwnerSelect" class="form-control">
+              <option value="player">Hráč (Modrá)</option>
+              <option value="enemy">Nepřítel (Červená)</option>
+              <option value="neutral">Neutrální (Žlutá)</option>
+            </select>
+          </div>
+          <div class="form-group" id="popupHealthGroup">
+            <label>Životy (%):</label>
+            <input type="number" id="popupHealthInput" class="form-control" min="1" max="100" value="100">
+          </div>
+        </div>
+
+        <div class="popup-actions mt-4">
+          <button id="btnPopupDelete" class="btn btn-danger">🗑️ Smazat</button>
+          <button id="btnPopupClose" class="btn btn-primary" style="flex: 1;">✓ Zavřít</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

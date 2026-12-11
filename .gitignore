@@ -1,0 +1,49 @@
+# ============================================================
+#  Soubory původní hry State of War (chráněno autorským právem)
+#  Nikdy je necommitovat - repozitář obsahuje jen editor.
+# ============================================================
+*.exe
+*.dll
+Data/
+data/
+Savegame/
+Sprites2/
+Sounds/
+Manuals/
+PICTURES/
+*.cfg
+*.cfg.bak
+generic.file
+lang.dat
+sprites.data
+sprites.info
+
+# Herní levely a jejich zálohy (.edt/.map/.srf/.til/.tmi/.srfa a *.orig)
+*.edt
+*.map
+*.srf
+*.srfa
+*.til
+*.tmi
+*.orig
+*.net
+*.meta.json
+
+# Náhledy map vyrenderované z herních souborů (generuje editor)
+cache/
+
+# Vlastní levely: verzuje se jen definice sad map
+custom_levels/*
+!custom_levels/map_sets.json
+
+# Python / systém
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/
