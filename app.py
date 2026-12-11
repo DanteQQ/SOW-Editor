@@ -1459,6 +1459,13 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
 
 def run():
     global PORT
+    # Czech names in console output must not crash the server when stdout is not UTF-8
+    # (e.g. output redirected to a file or a cp1252 console).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     server = None
     for try_port in [8088, 8089, 8090, 8091, 8092, 8080]:
         try:
