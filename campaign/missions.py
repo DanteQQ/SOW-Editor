@@ -59,7 +59,7 @@ def m01():
     m.turrets("enemy", 33, 20, {"def": 1}, 3, 5, toward=(20, 30))      # guard post at the north crossing
 
     m.bld("MINE", "neutral", 22, 36, production=["GOLD_1", "GOLD_2"])
-    m.bld("RESEARCH_STATION", "neutral", 8, 30, production=["RESEARCH_1"])
+    m.bld("MINE", "neutral", 8, 30, production=["GOLD_1", "GOLD_2"])
 
     m.outcrops(0.66)
     m.border()
@@ -68,7 +68,7 @@ def m01():
     m.briefing = brief("K1A", "Předmostí",
         """Vítejte ve velení. Nepřítel obsadil malé předmostí na severovýchodě a staví tam
         továrnu. Potok mezi námi lze přejít dvěma brody, severní hlídá jedna věž.
-        Obsaďte opuštěný důl a laboratoř svým PVT diskem, vyrobte pár tanků
+        Obsaďte oba opuštěné doly svým PVT diskem, vyrobte pár tanků
         a dělostřelectva a předmostí zničte dřív, než nepřítel posílí.""",
         "Zničte nepřátelské velitelství.")
     return m
@@ -90,7 +90,7 @@ def m02():
     m.squad("player", 10, 40, ["L_ARMOR", "L_ARMOR", "L_FLAME", "L_FLAME"])
     m.turrets("player", 6, 40, {"def": 1}, 3, 6, toward=(30, 30))
 
-    m.bld("LIGHT_FACTORY", "neutral", 18, 32, production=["L_ARMOR", "L_ARTI", "L_SPEC"])
+    m.bld("MEDIUM_FACTORY", "neutral", 18, 32, production=["L_ARMOR", "L_ARTI", "L_SPEC"], upgrades=[1, 1, 1])
     m.bld("MINE", "neutral", 14, 4, production=["GOLD_1", "GOLD_2"])
     m.bld("MINE", "neutral", 38, 31, production=["GOLD_1", "GOLD_2"])
     m.bld("RESEARCH_STATION", "neutral", 26, 38, production=["RESEARCH_1", "RESEARCH_2"])
@@ -107,9 +107,9 @@ def m02():
     m.rules.update(credits=(600, 800), turrets_player=("def", "aa"), turrets_enemy=("def", "aa"),
                    disk_player=(12, True), disk_enemy=(8, False))
     m.briefing = brief("E2B", "Zelené údolí",
-        """Máte jen velitelství, čtyři stroje a PVT disk. V údolí stojí opuštěná lehká
+        """Máte jen velitelství, čtyři stroje a PVT disk. V údolí stojí opuštěná střední
         továrna, dva doly, laboratoř a radar. Diskem je postupně obsaďte, továrna vám
-        pak začne vyrábět tanky. Na sever vede úzký průsmyk k bohatému dolu.
+        pak začne vyrábět tanky a laboratoř je vylepší. Na sever vede úzký průsmyk k bohatému dolu.
         Nepřítel sídlí na konci údolí na severovýchodě.""",
         "Obsaďte budovy v údolí, postavte armádu a zničte nepřátelské velitelství.")
     return m
@@ -233,7 +233,7 @@ def m06():
     m.blob(32, 36, 1.5, 1.5, WATER, rough=0.5)
 
     m.hq("player", 4, 54)
-    m.bld("LIGHT_FACTORY", "player", 10, 48, level=2, production=["L_ARMOR", "L_FLAME", "L_ARTI"])
+    m.bld("MEDIUM_FACTORY", "player", 10, 47, production=["L_ARMOR", "L_FLAME", "L_ARTI"], upgrades=[1, 1, 1])
     m.bld("MINE", "player", 11, 57)
     m.squad("player", 16, 52, ["L_ARMOR"] * 3 + ["L_FLAME"] * 2 + ["L_ARTI"] * 2 + ["L_ANTIAIR"])
 
