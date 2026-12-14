@@ -1,8 +1,28 @@
 # SOW Editor: editor levelů pro State of War
 
+![Nová fronta: 22 nových misí pro State of War](docs/promo/banner.jpg)
+
 Neoficiální editor misí pro klasickou RTS **State of War** (2001) a její datadisk **State of War: Warmonger**. Běží jako malý lokální webový server v Pythonu a ovládá se v prohlížeči. Umí otevřít původní mise, upravit jednotky, budovy, suroviny a pravidla, vygenerovat nový terén a uložit výsledek zpět do hry.
 
 > Repozitář obsahuje **jen editor**. Hra samotná (exe, DLL, `Data/`, `Savegame/`, levely) je chráněná autorským právem a do repozitáře nepatří. K používání editoru potřebujete vlastní legálně pořízenou kopii hry.
+
+## Kampaň Nová fronta
+
+Součástí editoru je vlastní kampaň **Nová fronta**: 22 nových misí se stoupající obtížností, které nahradí sloty M01 až M22. Začíná v mírném pásmu u brodů a jezer, pokračuje přes poušť a zasněžené fjordy a končí v sopečných kráterech a lávových polích u srdce nepřítele. Nainstaluje se jako sada map v editoru (*Sady map → Nová fronta*).
+
+| | | |
+|:-:|:-:|:-:|
+| ![Ohnivý prstenec](docs/promo/screen_1.jpg) | ![Poslední most](docs/promo/screen_2.jpg) | ![Železná pevnost](docs/promo/screen_3.jpg) |
+| ![Polární plošina](docs/promo/screen_4.jpg) | ![Písečná brána](docs/promo/screen_5.jpg) | ![Lávová stezka](docs/promo/screen_6.jpg) |
+
+<details>
+<summary>Mapy všech 22 misí</summary>
+
+![Přehled map kampaně Nová fronta](docs/promo/kampan_mapy.jpg)
+
+</details>
+
+<sub>Náhledy jsou vykreslené z dat misí (terén, budovy a jednotky se sprity hry), nejde o záběry ze spuštěné hry.</sub>
 
 ## Co editor umí
 
