@@ -21,6 +21,7 @@ from typing import Any
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import sow_toolkit
 import terrain_generator
+import radar
 
 PORT = 8088
 # Default: only this computer. Set SOW_EDITOR_HOST=0.0.0.0 to expose the editor on the local network.
@@ -950,6 +951,20 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                                     f.write(sow_toolkit.set_edt_mission_number(edt_bytes, int(slot_num.group(1))))
                             installed_count += 1
 
+                # The in-game radar is a picture per mission in the sprite archive, not
+                # part of the level files: redraw it from the new terrain.
+                radar_msg = ""
+                if not cfg.get("is_warmonger", False):
+                    try:
+                        radar_report = radar.sync_radar(levels_dir)
+                        radar_msg = f" Radar překreslen u {len(radar_report)} misí."
+                        bad = [f"M{n:02d}" for n, note in radar_report if "nesedí" in note]
+                        if bad:
+                            radar_msg += f" Velikost mapy neodpovídá slotu u {', '.join(bad)}, měřítko radaru tam nesedí."
+                    except Exception as err:
+                        print(f"Could not update radar: {err}")
+                        radar_msg = f" Radar se nepodařilo překreslit: {err}"
+
                 # Invalidate cache for target game
                 if os.path.exists(CACHE_DIR):
                     for c in os.listdir(CACHE_DIR):
@@ -979,7 +994,7 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                 return self.send_json({
                     "status": "ok",
                     "locked": locked,
-                    "message": f"Sada map úspěšně aktivována do kampaně! Upraveno {installed_count} souborů, {progress_msg}."
+                    "message": f"Sada map úspěšně aktivována do kampaně! Upraveno {installed_count} souborů, {progress_msg}.{radar_msg}"
                 })
             except Exception as e:
                 return self.send_json({"status": "error", "message": str(e)}, status=500)
@@ -1004,6 +1019,13 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
                     if os.path.exists(f + ".orig"):
                         shutil.copyfile(f + ".orig", f)
                         restored_count += 1
+
+                # Radar pictures in the sprite archives
+                if not cfg.get("is_warmonger", False):
+                    try:
+                        restored_count += radar.restore_radar(os.path.dirname(os.path.abspath(levels_dir)))
+                    except Exception as err:
+                        print(f"Could not restore radar: {err}")
 
                 # Invalidate cache
                 for c in os.listdir(CACHE_DIR):
@@ -1044,6 +1066,13 @@ class LevelEditorHandler(SimpleHTTPRequestHandler):
             if slot_number(name) and any(os.path.exists(f + ".orig") for f in language_files(cfg)):
                 set_slot_briefing(cfg, slot_number(name))
                 restored.append("briefing")
+
+            if restored and slot_number(name) and not cfg.get("is_warmonger", False):
+                try:
+                    radar.sync_radar(levels_dir)
+                    restored.append("radar")
+                except Exception as err:
+                    print(f"Could not restore radar: {err}")
 
             # Invalidate cached preview image
             cached_img_name = f"{game_id}_{name.upper()}.jpg"
